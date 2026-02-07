@@ -102,6 +102,32 @@ router.post('/login', [
   body('password').notEmpty().withMessage('Password is required')
 ], async (req, res) => {
   try {
+    // Check MongoDB connection - wait if connecting
+    const mongoose = require('mongoose');
+    if (mongoose.connection.readyState === 0 || mongoose.connection.readyState === 3) {
+      return res.status(503).json({ 
+        success: false, 
+        message: 'Database connection unavailable. Please try again in a moment.' 
+      });
+    }
+    
+    // If connecting (state 2), wait a bit for connection
+    if (mongoose.connection.readyState === 2) {
+      // Wait up to 5 seconds for connection
+      let attempts = 0;
+      while (mongoose.connection.readyState !== 1 && attempts < 10) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        attempts++;
+      }
+      
+      if (mongoose.connection.readyState !== 1) {
+        return res.status(503).json({ 
+          success: false, 
+          message: 'Database connection is still establishing. Please try again in a moment.' 
+        });
+      }
+    }
+
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({ success: false, errors: errors.array() });
@@ -152,20 +178,36 @@ router.get('/me', protect, async (req, res) => {
 });
 
 // @route   PUT /api/auth/update-profile
-// @desc    Update user profile
+// @desc    Update user profile (including hobbies, occupation, bio, address, city, country)
 // @access  Private
 router.put('/update-profile', protect, async (req, res) => {
   try {
-    const { firstName, lastName, phone, dateOfBirth, gender } = req.body;
+    const { firstName, lastName, phone, dateOfBirth, gender, hobbies, occupation, bio, address, city, country } = req.body;
+
+    // Prepare update data - convert empty strings to undefined for optional fields
+    const updateData = {
+      firstName,
+      lastName,
+      phone: phone || undefined,
+      dateOfBirth: dateOfBirth || undefined,
+      gender: gender || undefined, // Don't send empty string for enum field
+      hobbies: hobbies || undefined,
+      occupation: occupation || undefined,
+      bio: bio || undefined,
+      address: address || undefined,
+      city: city || undefined,
+      country: country || undefined
+    };
 
     const user = await User.findByIdAndUpdate(
       req.user._id,
-      { firstName, lastName, phone, dateOfBirth, gender },
+      updateData,
       { new: true, runValidators: true }
-    );
+    ).select('-password');
 
     res.json({ success: true, user });
   } catch (error) {
+    console.error('Error updating profile:', error);
     res.status(500).json({ success: false, message: error.message });
   }
 });
@@ -193,43 +235,53 @@ router.put('/change-password', protect, async (req, res) => {
   }
 });
 
+// Setup multer for avatar uploads
+const multer = require('multer');
+const path = require('path');
+
+const avatarStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, 'uploads/');
+  },
+  filename: (req, file, cb) => {
+    cb(null, 'avatar-' + Date.now() + '-' + Math.round(Math.random() * 1E9) + path.extname(file.originalname));
+  }
+});
+
+const avatarUpload = multer({ 
+  storage: avatarStorage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only image files are allowed'));
+    }
+  }
+});
+
 // @route   POST /api/auth/upload-avatar
 // @desc    Upload user avatar
 // @access  Private
-router.post('/upload-avatar', protect, async (req, res) => {
+router.post('/upload-avatar', protect, avatarUpload.single('avatar'), async (req, res) => {
   try {
-    const multer = require('multer');
-    const path = require('path');
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'No file uploaded' });
+    }
     
-    const storage = multer.diskStorage({
-      destination: (req, file, cb) => {
-        cb(null, 'uploads/');
-      },
-      filename: (req, file, cb) => {
-        cb(null, Date.now() + '-' + Math.round(Math.random() * 1E9) + path.extname(file.originalname));
-      }
-    });
+    const getBaseUrl = require('../utils/getBaseUrl');
+    const baseUrl = getBaseUrl();
+    const avatarUrl = `${baseUrl}/uploads/${req.file.filename}`;
     
-    const upload = multer({ storage }).single('avatar');
+    const user = await User.findByIdAndUpdate(
+      req.user._id,
+      { avatar: avatarUrl },
+      { new: true }
+    ).select('-password');
     
-    upload(req, res, async (err) => {
-      if (err) {
-        return res.status(500).json({ success: false, message: 'Upload failed' });
-      }
-      
-      const getBaseUrl = require('../utils/getBaseUrl');
-      const baseUrl = getBaseUrl();
-      const avatarUrl = `${baseUrl}/uploads/${req.file.filename}`;
-      
-      const user = await User.findByIdAndUpdate(
-        req.user._id,
-        { avatar: avatarUrl },
-        { new: true }
-      );
-      
-      res.json({ success: true, user });
-    });
+    res.json({ success: true, user });
   } catch (error) {
+    console.error('Error uploading avatar:', error);
     res.status(500).json({ success: false, message: error.message });
   }
 });
@@ -440,6 +492,128 @@ router.post('/reset-password/:token', [
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// @route   PUT /api/auth/update-s3-config
+// @desc    Update user's S3 configuration
+// @access  Private
+router.put('/update-s3-config', protect, async (req, res) => {
+  try {
+    const { accessKeyId, secretAccessKey, bucket, region, enabled } = req.body;
+
+    const user = await User.findById(req.user._id);
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    // Update S3 configuration
+    user.s3Config = {
+      accessKeyId: accessKeyId || user.s3Config?.accessKeyId || '',
+      secretAccessKey: secretAccessKey || user.s3Config?.secretAccessKey || '',
+      bucket: bucket || user.s3Config?.bucket || '',
+      region: region || user.s3Config?.region || 'us-east-1',
+      enabled: enabled !== undefined ? enabled : (user.s3Config?.enabled || false)
+    };
+
+    await user.save();
+
+    // Return user without sensitive data
+    const updatedUser = await User.findById(user._id).select('-password -s3Config.secretAccessKey');
+
+    res.json({
+      success: true,
+      message: 'S3 configuration updated successfully',
+      user: updatedUser
+    });
+  } catch (error) {
+    console.error('Error updating S3 config:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// @route   GET /api/auth/s3-config
+// @desc    Get user's S3 configuration (without secret key)
+// @access  Private
+router.get('/s3-config', protect, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id).select('s3Config');
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    // Return config without secret key
+    const config = {
+      accessKeyId: user.s3Config?.accessKeyId || '',
+      bucket: user.s3Config?.bucket || '',
+      region: user.s3Config?.region || 'us-east-1',
+      enabled: user.s3Config?.enabled || false,
+      hasSecretKey: !!(user.s3Config?.secretAccessKey)
+    };
+
+    res.json({
+      success: true,
+      config
+    });
+  } catch (error) {
+    console.error('Error fetching S3 config:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// @route   POST /api/auth/test-s3-config
+// @desc    Test S3 configuration
+// @access  Private
+router.post('/test-s3-config', protect, async (req, res) => {
+  try {
+    const { accessKeyId, secretAccessKey, bucket, region } = req.body;
+
+    if (!accessKeyId || !secretAccessKey || !bucket) {
+      return res.status(400).json({ 
+        success: false, 
+        message: 'Access Key ID, Secret Access Key, and Bucket are required' 
+      });
+    }
+
+    // Test S3 connection
+    const { S3Client, HeadBucketCommand } = require('@aws-sdk/client-s3');
+    
+    const s3Client = new S3Client({
+      region: region || 'us-east-1',
+      credentials: {
+        accessKeyId,
+        secretAccessKey
+      }
+    });
+
+    const command = new HeadBucketCommand({ Bucket: bucket });
+    await s3Client.send(command);
+
+    res.json({
+      success: true,
+      message: 'S3 configuration is valid and bucket is accessible'
+    });
+  } catch (error) {
+    console.error('Error testing S3 config:', error);
+    
+    let message = 'Failed to connect to S3';
+    if (error.name === 'NoSuchBucket') {
+      message = 'Bucket does not exist';
+    } else if (error.name === 'InvalidAccessKeyId') {
+      message = 'Invalid Access Key ID';
+    } else if (error.name === 'SignatureDoesNotMatch') {
+      message = 'Invalid Secret Access Key';
+    } else if (error.name === 'AccessDenied') {
+      message = 'Access denied - check your credentials and bucket permissions';
+    }
+
+    res.status(400).json({ 
+      success: false, 
+      message,
+      error: error.message 
+    });
   }
 });
 

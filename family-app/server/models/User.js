@@ -10,6 +10,12 @@ const userSchema = new mongoose.Schema({
   phone: { type: String },
   dateOfBirth: { type: Date },
   gender: { type: String, enum: ['Male', 'Female', 'Other'] },
+  hobbies: { type: String },
+  occupation: { type: String },
+  bio: { type: String },
+  address: { type: String },
+  city: { type: String },
+  country: { type: String },
   isVerified: { type: Boolean, default: false },
   verificationToken: String,
   resetPasswordToken: String,
@@ -35,6 +41,15 @@ const userSchema = new mongoose.Schema({
     default: function() {
       return Math.floor(1000 + Math.random() * 9000).toString();
     }
+  },
+  googleDriveRootFolderId: String,
+  // User's own S3 configuration (optional)
+  s3Config: {
+    accessKeyId: String,
+    secretAccessKey: String,
+    bucket: String,
+    region: { type: String, default: 'us-east-1' },
+    enabled: { type: Boolean, default: false }
   },
   createdAt: { type: Date, default: Date.now }
 });

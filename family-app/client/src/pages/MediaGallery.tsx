@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
 import { colors } from '../styles/colors';
-import api from '../config/api';
+import api, { getApiUrl } from '../config/api';
 import { FaPlus, FaDownload, FaTrash, FaImages, FaVideo, FaTimes, FaUpload } from 'react-icons/fa';
 import { FaGoogleDrive } from 'react-icons/fa6';
 
@@ -20,6 +20,8 @@ const MediaGallery: React.FC = () => {
   const [uploadingToDrive, setUploadingToDrive] = useState(false);
   const [showDriveUploadModal, setShowDriveUploadModal] = useState(false);
   const [selectedDriveFiles, setSelectedDriveFiles] = useState<File[]>([]);
+  const [showMediaViewer, setShowMediaViewer] = useState(false);
+  const [selectedMedia, setSelectedMedia] = useState<any>(null);
 
   useEffect(() => {
     fetchFamilies();
@@ -33,7 +35,8 @@ const MediaGallery: React.FC = () => {
       window.history.replaceState({}, '', window.location.pathname);
     }
     if (urlParams.get('googleDriveError') === 'true') {
-      alert('Failed to connect Google Drive. Please try again.');
+      const errorMessage = urlParams.get('message') || 'Failed to connect Google Drive. Please try again.';
+      alert(`Google Drive Connection Failed: ${decodeURIComponent(errorMessage)}`);
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
@@ -161,7 +164,65 @@ const MediaGallery: React.FC = () => {
     setLoading(true);
     try {
       const response = await api.get(`/media/${selectedFamilyId}${filter !== 'all' ? `?type=${filter}` : ''}`);
-      setMedia(response.data.data || []);
+      const mediaData = response.data.data || [];
+      
+      // Fix URLs for local storage files
+      const fixedMedia = mediaData.map((item: any) => {
+        if (item.url) {
+          const originalUrl = item.url;
+          
+          // If URL is relative, make it absolute
+          if (item.url.startsWith('/uploads/')) {
+            const apiUrl = getApiUrl();
+            const baseUrl = apiUrl.replace('/api', '');
+            item.url = `${baseUrl}${item.url}`;
+            console.log(`Fixed URL: ${originalUrl} -> ${item.url}`);
+          } else if (item.url.startsWith('uploads/')) {
+            const apiUrl = getApiUrl();
+            const baseUrl = apiUrl.replace('/api', '');
+            item.url = `${baseUrl}/${item.url}`;
+            console.log(`Fixed URL: ${originalUrl} -> ${item.url}`);
+          } else if (item.filename && !item.url.startsWith('http://') && !item.url.startsWith('https://') && !item.url.startsWith('data:') && !item.url.includes('drive.google.com')) {
+            // If it's just a filename, construct full URL
+            const apiUrl = getApiUrl();
+            const baseUrl = apiUrl.replace('/api', '');
+            item.url = `${baseUrl}/uploads/${item.filename}`;
+            console.log(`Fixed URL from filename: ${item.filename} -> ${item.url}`);
+          }
+          
+          // Fix thumbnail URL too
+          if (item.thumbnail) {
+            if (item.thumbnail.startsWith('/uploads/')) {
+              const apiUrl = getApiUrl();
+              const baseUrl = apiUrl.replace('/api', '');
+              item.thumbnail = `${baseUrl}${item.thumbnail}`;
+            } else if (item.thumbnail.startsWith('uploads/')) {
+              const apiUrl = getApiUrl();
+              const baseUrl = apiUrl.replace('/api', '');
+              item.thumbnail = `${baseUrl}/${item.thumbnail}`;
+            } else if (item.filename && !item.thumbnail.startsWith('http')) {
+              const apiUrl = getApiUrl();
+              const baseUrl = apiUrl.replace('/api', '');
+              item.thumbnail = `${baseUrl}/uploads/${item.filename}`;
+            }
+          } else if (item.filename) {
+            // Use same URL as main image for thumbnail
+            item.thumbnail = item.url;
+          }
+        } else if (item.filename) {
+          // If no URL but has filename, construct URL
+          const apiUrl = getApiUrl();
+          const baseUrl = apiUrl.replace('/api', '');
+          item.url = `${baseUrl}/uploads/${item.filename}`;
+          item.thumbnail = item.url;
+          console.log(`Constructed URL from filename: ${item.filename} -> ${item.url}`);
+        }
+        
+        return item;
+      });
+      
+      console.log('Media fetched:', fixedMedia.length, 'items');
+      setMedia(fixedMedia);
     } catch (error) {
       console.error('Error fetching media:', error);
       setMedia([]);
@@ -176,31 +237,52 @@ const MediaGallery: React.FC = () => {
   };
 
   const handleUpload = async () => {
-    if (!selectedFamilyId || selectedFiles.length === 0) return;
+    if (!selectedFamilyId) {
+      alert('Please select a family first');
+      return;
+    }
+    
+    if (selectedFiles.length === 0) {
+      alert('Please select at least one file to upload');
+      return;
+    }
 
     setUploading(true);
     try {
       console.log('Starting upload...', selectedFiles.length, 'files');
       const formData = new FormData();
+      
+      // Append files
       selectedFiles.forEach((file) => {
         formData.append('media', file);
       });
-      formData.append('useGoogleDrive', useGoogleDrive.toString());
+      
+      // Append Google Drive preference
+      formData.append('useGoogleDrive', useGoogleDrive ? 'true' : 'false');
 
       console.log('Sending request to:', `/media/${selectedFamilyId}`);
       const response = await api.post(`/media/${selectedFamilyId}`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+        headers: { 
+          'Content-Type': 'multipart/form-data'
+        }
       });
 
-      console.log('Upload successful:', response.data);
-      alert(`Successfully uploaded ${selectedFiles.length} file(s)!`);
-      setShowUploadModal(false);
-      setSelectedFiles([]);
-      fetchMedia();
+      if (response.data.success) {
+        console.log('Upload successful:', response.data);
+        alert(`Successfully uploaded ${selectedFiles.length} file(s)!`);
+        setShowUploadModal(false);
+        setSelectedFiles([]);
+        fetchMedia();
+      } else {
+        throw new Error(response.data.message || 'Upload failed');
+      }
     } catch (error: any) {
       console.error('Error uploading media:', error);
       console.error('Error response:', error.response?.data);
-      const errorMessage = error.response?.data?.message || error.message || 'Error uploading media. Please try again.';
+      const errorMessage = error.response?.data?.message || 
+                          error.response?.data?.error || 
+                          error.message || 
+                          'Error uploading media. Please try again.';
       alert(`Upload failed: ${errorMessage}`);
     } finally {
       setUploading(false);
@@ -439,10 +521,62 @@ const MediaGallery: React.FC = () => {
                 {item.type === 'image' ? (
                   <div style={{
                     height: '200px',
-                    background: `url(${item.url})`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center'
-                  }} />
+                    width: '100%',
+                    backgroundColor: colors.sectionBg,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                    cursor: 'pointer'
+                  }}
+                  onClick={() => {
+                    if (item.url) {
+                      setSelectedMedia(item);
+                      setShowMediaViewer(true);
+                    }
+                  }}
+                  >
+                    {item.url ? (
+                      <img
+                        src={item.url}
+                        alt={item.memoryTitle || 'Photo'}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          display: 'block'
+                        }}
+                        onError={(e) => {
+                          console.error('Image load error for URL:', item.url);
+                          // Try to fix the URL and reload
+                          const currentUrl = item.url;
+                          if (currentUrl && !currentUrl.startsWith('http://') && !currentUrl.startsWith('https://')) {
+                            // Try with API base URL
+                            const apiUrl = getApiUrl();
+                            const baseUrl = apiUrl.replace('/api', '');
+                            const fixedUrl = `${baseUrl}/uploads/${currentUrl}`;
+                            console.log('Trying fixed URL:', fixedUrl);
+                            e.currentTarget.src = fixedUrl;
+                            return;
+                          }
+                          // If still fails, show error
+                          e.currentTarget.style.display = 'none';
+                          const parent = e.currentTarget.parentElement;
+                          if (parent) {
+                            const errorDiv = document.createElement('div');
+                            errorDiv.style.cssText = 'color: #999; padding: 20px; text-align: center; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;';
+                            errorDiv.textContent = 'Image not available';
+                            parent.appendChild(errorDiv);
+                          }
+                        }}
+                        onLoad={() => {
+                          console.log('Image loaded successfully:', item.url);
+                        }}
+                      />
+                    ) : (
+                      <span style={{ color: colors.muted, fontSize: '14px' }}>No image</span>
+                    )}
+                  </div>
                 ) : (
                   <video
                     src={item.url}
@@ -480,7 +614,18 @@ const MediaGallery: React.FC = () => {
                     </div>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button
-                        onClick={() => window.open(item.url, '_blank')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (item.url) {
+                            const link = document.createElement('a');
+                            link.href = item.url;
+                            link.download = item.filename || 'photo';
+                            link.target = '_blank';
+                            document.body.appendChild(link);
+                            link.click();
+                            document.body.removeChild(link);
+                          }
+                        }}
                         style={{
                           padding: '6px',
                           background: colors.primarySoft,
@@ -920,6 +1065,101 @@ const MediaGallery: React.FC = () => {
                   </>
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Photo Viewer Modal */}
+      {showMediaViewer && selectedMedia && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0,0,0,0.95)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 2000,
+            padding: '20px'
+          }}
+          onClick={() => {
+            setShowMediaViewer(false);
+            setSelectedMedia(null);
+          }}
+        >
+          <div
+            style={{
+              position: 'relative',
+              maxWidth: '90vw',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => {
+                setShowMediaViewer(false);
+                setSelectedMedia(null);
+              }}
+              style={{
+                position: 'absolute',
+                top: '-40px',
+                right: '0',
+                background: 'rgba(255,255,255,0.2)',
+                border: 'none',
+                borderRadius: '50%',
+                width: '40px',
+                height: '40px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: 'white',
+                fontSize: '24px'
+              }}
+            >
+              <FaTimes />
+            </button>
+            {selectedMedia.type === 'image' ? (
+              <img
+                src={selectedMedia.url}
+                alt={selectedMedia.memoryTitle || 'Photo'}
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: '85vh',
+                  objectFit: 'contain',
+                  borderRadius: '8px'
+                }}
+                onError={(e) => {
+                  console.error('Image load error in viewer:', selectedMedia.url);
+                  e.currentTarget.src = '';
+                  e.currentTarget.alt = 'Image not available';
+                }}
+              />
+            ) : (
+              <video
+                src={selectedMedia.url}
+                controls
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: '85vh',
+                  borderRadius: '8px'
+                }}
+              />
+            )}
+            <div style={{ marginTop: '16px', color: 'white', textAlign: 'center' }}>
+              <p style={{ margin: '0 0 8px 0', fontSize: '18px', fontWeight: '600' }}>
+                {selectedMedia.memoryTitle || 'Untitled'}
+              </p>
+              <p style={{ margin: 0, fontSize: '14px', opacity: 0.8 }}>
+                {new Date(selectedMedia.createdAt).toLocaleDateString()}
+              </p>
             </div>
           </div>
         </div>

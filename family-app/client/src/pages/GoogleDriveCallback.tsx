@@ -20,12 +20,16 @@ const GoogleDriveCallback: React.FC = () => {
       if (code) {
         try {
           // Exchange code for tokens without passcode
-          await api.post('/google-drive/authorize', { code });
-          navigate('/media?googleDriveConnected=true');
+          const response = await api.post('/google-drive/authorize', { code });
+          if (response.data.success) {
+            navigate('/media?googleDriveConnected=true');
+          } else {
+            throw new Error(response.data.message || 'Connection failed');
+          }
         } catch (err: any) {
           console.error('Error processing callback:', err);
-          const errorMsg = err.response?.data?.message || 'connection_failed';
-          navigate(`/media?googleDriveError=${errorMsg}`);
+          const errorMsg = err.response?.data?.message || err.message || 'connection_failed';
+          navigate(`/media?googleDriveError=true&message=${encodeURIComponent(errorMsg)}`);
         }
       } else {
         navigate('/media');

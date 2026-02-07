@@ -814,21 +814,6 @@ const Families: React.FC = () => {
             <p style={{ color: colors.muted, margin: '0 0 24px 0' }}>
               Create your first family to get started
             </p>
-            <button
-              onClick={() => setShowCreateModal(true)}
-              style={{
-                padding: '12px 24px',
-                background: colors.primary,
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                fontSize: '15px',
-                fontWeight: '600',
-                cursor: 'pointer'
-              }}
-            >
-              Create Family
-            </button>
           </div>
         )}
       </div>

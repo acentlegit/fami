@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Layout from '../components/Layout';
 import api, { getApiUrl } from '../config/api';
-import { FaDownload, FaUpload } from 'react-icons/fa';
+import { FaDownload, FaUpload, FaTree } from 'react-icons/fa';
 import { FiFile } from 'react-icons/fi';
+import { colors } from '../styles/colors';
 import './FamilyTree.css';
 
 interface Person {
@@ -686,8 +687,13 @@ const FamilyTree: React.FC = () => {
   };
 
   const handleDownloadTemplate = async () => {
+    if (!selectedFamilyId) {
+      alert('Please select a family first');
+      return;
+    }
+    
     try {
-      const response = await api.get('/families/template/download', {
+      const response = await api.get(`/families/template/download?familyId=${selectedFamilyId}`, {
         responseType: 'blob'
       });
 
@@ -1168,7 +1174,28 @@ const FamilyTree: React.FC = () => {
     <Layout selectedFamily={families.find(f => f._id === selectedFamilyId)}>
       <div className="family-tree-container">
         <header>
-          <h1>🌳 Family Tree Builder</h1>
+          <div className="family-tree-logo">
+            <div className="logo-circle">
+              <svg width="80" height="80" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+                {/* Orange circle background */}
+                <circle cx="40" cy="40" r="40" fill="#FF6B35"/>
+                {/* Top left figure (parent 1) */}
+                <circle cx="28" cy="22" r="5" fill="white"/>
+                <path d="M 28 27 Q 24 31 28 35 Q 32 31 28 27" fill="white"/>
+                {/* Top right figure (parent 2) */}
+                <circle cx="52" cy="22" r="5" fill="white"/>
+                <path d="M 52 27 Q 48 31 52 35 Q 56 31 52 27" fill="white"/>
+                {/* Horizontal line connecting parents */}
+                <line x1="28" y1="35" x2="52" y2="35" stroke="white" strokeWidth="2.5" strokeLinecap="round"/>
+                {/* Vertical line from center to child */}
+                <line x1="40" y1="35" x2="40" y2="45" stroke="white" strokeWidth="2.5" strokeLinecap="round"/>
+                {/* Bottom figure (child) */}
+                <circle cx="40" cy="52" r="4.5" fill="white"/>
+                <path d="M 40 56.5 Q 37 60 40 64 Q 43 60 40 56.5" fill="white"/>
+              </svg>
+            </div>
+            <h1>Family Tree</h1>
+          </div>
           <p>Build Your Family Tree Step by Step</p>
         </header>
 

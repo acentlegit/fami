@@ -27,17 +27,25 @@ const VideoCalls: React.FC = () => {
       videoRef.current.play().catch(err => {
         console.error('Error playing video:', err);
       });
+      
+      // Ensure stream tracks stay active
+      stream.getTracks().forEach(track => {
+        if (track.readyState === 'ended') {
+          console.warn('Track ended, attempting to restart');
+        }
+        track.onended = () => {
+          console.warn('Track ended unexpectedly');
+        };
+      });
     }
-  }, [stream]);
-
-  useEffect(() => {
+    
     return () => {
-      // Cleanup on unmount
-      if (stream) {
+      // Don't stop tracks on unmount if still in call
+      if (!inCall && stream) {
         stream.getTracks().forEach(track => track.stop());
       }
     };
-  }, [stream]);
+  }, [stream, inCall]);
 
   const generateRoomCode = () => {
     return Math.random().toString(36).substring(2, 8).toUpperCase();

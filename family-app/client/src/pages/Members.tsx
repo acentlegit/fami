@@ -375,7 +375,7 @@ const Members: React.FC = () => {
                 {/* Photo */}
                 <div style={{
                   height: '180px',
-                  background: member.photo ? `url(${member.photo})` : (member.gender === 'Male' ? '#E0F2FE' : '#FCE7F3'),
+                  background: member.photo ? `url(${member.photo})` : (member.gender === 'Male' ? '#E0F2FE' : '#F0F9FF'),
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
                   display: 'flex',
@@ -383,7 +383,7 @@ const Members: React.FC = () => {
                   justifyContent: 'center'
                 }}>
                   {!member.photo && (
-                    <FaUser size={60} color={member.gender === 'Male' ? colors.primary : '#EC4899'} />
+                    <FaUser size={60} color={member.gender === 'Male' ? colors.primary : colors.primary} />
                   )}
                 </div>
 
@@ -479,24 +479,6 @@ const Members: React.FC = () => {
             <p style={{ color: colors.muted, margin: '0 0 24px 0' }}>
               Add your first family member to get started
             </p>
-            <button
-              onClick={() => setShowBulkAddModal(true)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '12px 24px',
-                background: colors.primary,
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                fontSize: '15px',
-                fontWeight: '600',
-                cursor: 'pointer'
-              }}
-            >
-              <span style={{ fontSize: '16px' }}>+</span> Add Members
-            </button>
           </div>
         )}
       </div>

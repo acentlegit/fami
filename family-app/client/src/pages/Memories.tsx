@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
 import { colors } from '../styles/colors';
-import api from '../config/api';
+import api, { getApiUrl } from '../config/api';
 import { FaPlus, FaHeart, FaComment, FaEllipsisV, FaEdit, FaTrash, FaTimes, FaImage, FaVideo } from 'react-icons/fa';
 
 const Memories: React.FC = () => {
@@ -53,7 +53,66 @@ const Memories: React.FC = () => {
     setLoading(true);
     try {
       const response = await api.get(`/memories/${selectedFamilyId}`);
-      setMemories(response.data.data || []);
+      const memoriesData = response.data.data || [];
+      
+      // Fix URLs for local storage files
+      const fixedMemories = memoriesData.map((memory: any) => {
+        if (memory.media && Array.isArray(memory.media)) {
+          memory.media = memory.media.map((mediaItem: any) => {
+            if (mediaItem.url) {
+              const originalUrl = mediaItem.url;
+              
+              // If URL is relative, make it absolute
+              if (mediaItem.url.startsWith('/uploads/')) {
+                const apiUrl = getApiUrl();
+                const baseUrl = apiUrl.replace('/api', '');
+                mediaItem.url = `${baseUrl}${mediaItem.url}`;
+                console.log(`Fixed memory media URL: ${originalUrl} -> ${mediaItem.url}`);
+              } else if (mediaItem.url.startsWith('uploads/')) {
+                const apiUrl = getApiUrl();
+                const baseUrl = apiUrl.replace('/api', '');
+                mediaItem.url = `${baseUrl}/${mediaItem.url}`;
+                console.log(`Fixed memory media URL: ${originalUrl} -> ${mediaItem.url}`);
+              } else if (mediaItem.filename && !mediaItem.url.startsWith('http://') && !mediaItem.url.startsWith('https://') && !mediaItem.url.startsWith('data:') && !mediaItem.url.includes('drive.google.com')) {
+                // If it's just a filename, construct full URL
+                const apiUrl = getApiUrl();
+                const baseUrl = apiUrl.replace('/api', '');
+                mediaItem.url = `${baseUrl}/uploads/${mediaItem.filename}`;
+                console.log(`Fixed memory media URL from filename: ${mediaItem.filename} -> ${mediaItem.url}`);
+              }
+              
+              // Fix thumbnail URL too
+              if (mediaItem.thumbnail) {
+                if (mediaItem.thumbnail.startsWith('/uploads/')) {
+                  const apiUrl = getApiUrl();
+                  const baseUrl = apiUrl.replace('/api', '');
+                  mediaItem.thumbnail = `${baseUrl}${mediaItem.thumbnail}`;
+                } else if (mediaItem.thumbnail.startsWith('uploads/')) {
+                  const apiUrl = getApiUrl();
+                  const baseUrl = apiUrl.replace('/api', '');
+                  mediaItem.thumbnail = `${baseUrl}/${mediaItem.thumbnail}`;
+                }
+              } else if (mediaItem.filename) {
+                // Use same URL as main image for thumbnail
+                mediaItem.thumbnail = mediaItem.url;
+              }
+            } else if (mediaItem.filename) {
+              // If no URL but has filename, construct URL
+              const apiUrl = getApiUrl();
+              const baseUrl = apiUrl.replace('/api', '');
+              mediaItem.url = `${baseUrl}/uploads/${mediaItem.filename}`;
+              mediaItem.thumbnail = mediaItem.url;
+              console.log(`Constructed memory media URL from filename: ${mediaItem.filename} -> ${mediaItem.url}`);
+            }
+            
+            return mediaItem;
+          });
+        }
+        return memory;
+      });
+      
+      console.log('Memories fetched:', fixedMemories.length, 'memories');
+      setMemories(fixedMemories);
     } catch (error) {
       console.error('Error fetching memories:', error);
       setMemories([]);
@@ -69,25 +128,47 @@ const Memories: React.FC = () => {
 
   const handleCreateMemory = async (e: React.FormEvent) => {
     e.preventDefault();
+    
     if (!selectedFamilyId) {
       alert('Please select a family first');
+      return;
+    }
+
+    if (!newMemory.title || !newMemory.title.trim()) {
+      alert('Please enter a title for the memory');
       return;
     }
 
     setUploading(true);
     try {
       const formData = new FormData();
-      formData.append('title', newMemory.title);
-      formData.append('description', newMemory.description);
-      formData.append('location', newMemory.location);
-      formData.append('tags', JSON.stringify(newMemory.tags.split(',').map(t => t.trim()).filter(t => t)));
+      formData.append('title', newMemory.title.trim());
+      formData.append('description', newMemory.description || '');
+      formData.append('location', newMemory.location || '');
+      
+      // Handle tags - ensure it's a valid JSON string
+      const tagsArray = newMemory.tags 
+        ? newMemory.tags.split(',').map(t => t.trim()).filter(t => t)
+        : [];
+      formData.append('tags', JSON.stringify(tagsArray));
 
-      selectedFiles.forEach((file) => {
-        formData.append('media', file);
+      // Append media files if any
+      if (selectedFiles.length > 0) {
+        selectedFiles.forEach((file) => {
+          formData.append('media', file);
+        });
+      }
+
+      console.log('Creating memory with:', {
+        title: newMemory.title,
+        description: newMemory.description,
+        files: selectedFiles.length
       });
 
       const response = await api.post(`/memories/${selectedFamilyId}`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+        headers: { 
+          'Content-Type': 'multipart/form-data'
+        }
       });
 
       if (response.data.success) {
@@ -96,10 +177,15 @@ const Memories: React.FC = () => {
         setNewMemory({ title: '', description: '', location: '', tags: '' });
         setSelectedFiles([]);
         fetchMemories();
+      } else {
+        throw new Error(response.data.message || 'Failed to create memory');
       }
     } catch (error: any) {
       console.error('Error creating memory:', error);
-      const errorMessage = error.response?.data?.message || error.message || 'Error creating memory';
+      const errorMessage = error.response?.data?.message || 
+                          error.response?.data?.error ||
+                          error.message || 
+                          'Error creating memory. Please try again.';
       alert(`Failed to create memory: ${errorMessage}`);
     } finally {
       setUploading(false);
@@ -259,14 +345,53 @@ const Memories: React.FC = () => {
                 overflow: 'hidden'
               }}
             >
-              {memory.media && memory.media[0] && (
+              {memory.media && memory.media[0] && memory.media[0].url ? (
                 <div style={{
                   height: '250px',
-                  background: `url(${memory.media[0].url})`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
+                  width: '100%',
+                  backgroundColor: colors.sectionBg,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
                   position: 'relative'
                 }}>
+                  <img
+                    src={memory.media[0].url}
+                    alt={memory.title || 'Memory photo'}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      display: 'block'
+                    }}
+                    onError={(e) => {
+                      console.error('Image load error for URL:', memory.media[0].url);
+                      // Try to fix the URL and reload
+                      const currentUrl = memory.media[0].url;
+                      if (currentUrl && !currentUrl.startsWith('http://') && !currentUrl.startsWith('https://')) {
+                        // Try with API base URL
+                        const apiUrl = getApiUrl();
+                        const baseUrl = apiUrl.replace('/api', '');
+                        const fixedUrl = `${baseUrl}/uploads/${currentUrl}`;
+                        console.log('Trying fixed URL:', fixedUrl);
+                        e.currentTarget.src = fixedUrl;
+                        return;
+                      }
+                      // If still fails, show error
+                      e.currentTarget.style.display = 'none';
+                      const parent = e.currentTarget.parentElement;
+                      if (parent) {
+                        const errorDiv = document.createElement('div');
+                        errorDiv.style.cssText = 'height: 100%; display: flex; align-items: center; justify-content: center; color: #999; padding: 20px; text-align: center; width: 100%;';
+                        errorDiv.textContent = 'Image not available';
+                        parent.appendChild(errorDiv);
+                      }
+                    }}
+                    onLoad={() => {
+                      console.log('Memory image loaded successfully:', memory.media[0].url);
+                    }}
+                  />
                   <div style={{
                     position: 'absolute',
                     top: '12px',
@@ -280,6 +405,17 @@ const Memories: React.FC = () => {
                   }}>
                     {memory.media[0].type === 'video' ? '🎥 Video' : '📷 Photo'}
                   </div>
+                </div>
+              ) : (
+                <div style={{
+                  height: '250px',
+                  background: colors.sectionBg,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: colors.muted
+                }}>
+                  No image available
                 </div>
               )}
 

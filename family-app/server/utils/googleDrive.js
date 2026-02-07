@@ -151,6 +151,25 @@ const uploadToDrive = async (fileBuffer, fileName, mimeType, folderId = null, ev
   }
 
   try {
+    // Check if credentials are set and valid
+    const credentials = oauth2Client.credentials;
+    if (!credentials || !credentials.access_token) {
+      throw new Error('Google Drive credentials not set. Please reconnect your Google Drive account.');
+    }
+    
+    // Check if token is expired and refresh if needed
+    if (credentials.expiry_date && Date.now() >= credentials.expiry_date) {
+      console.log('🔄 Access token expired, refreshing...');
+      try {
+        const { credentials: newCredentials } = await oauth2Client.refreshAccessToken();
+        oauth2Client.setCredentials(newCredentials);
+        console.log('✅ Token refreshed successfully');
+      } catch (refreshError) {
+        console.error('❌ Error refreshing token:', refreshError);
+        throw new Error('Failed to refresh Google Drive token. Please reconnect your account.');
+      }
+    }
+    
     // Use the current oauth2Client which should have credentials set
     const drive = google.drive({ version: 'v3', auth: oauth2Client });
 
@@ -315,10 +334,43 @@ const listFiles = listDriveFiles;
 /**
  * Set OAuth2 credentials (for authenticated requests)
  * @param {Object} tokens - OAuth2 tokens
+ * @returns {Promise<Object>} - Updated tokens if refreshed
  */
-const setCredentials = (tokens) => {
+const setCredentials = async (tokens) => {
+  if (!tokens || !tokens.access_token) {
+    throw new Error('Invalid tokens provided');
+  }
+  
   oauth2Client.setCredentials(tokens);
+  
+  // Check if token needs refresh
+  if (tokens.expiry_date && Date.now() >= tokens.expiry_date) {
+    if (!tokens.refresh_token) {
+      throw new Error('Token expired and no refresh token available. Please reconnect Google Drive.');
+    }
+    
+    try {
+      console.log('🔄 Refreshing expired access token...');
+      const { credentials: newCredentials } = await oauth2Client.refreshAccessToken();
+      oauth2Client.setCredentials(newCredentials);
+      
+      // Return updated tokens to save to database
+      const updatedTokens = {
+        ...tokens,
+        access_token: newCredentials.access_token,
+        expiry_date: newCredentials.expiry_date
+      };
+      
+      console.log('✅ Token refreshed successfully');
+      return updatedTokens;
+    } catch (refreshError) {
+      console.error('❌ Error refreshing token:', refreshError);
+      throw new Error('Failed to refresh Google Drive token. Please reconnect your account.');
+    }
+  }
+  
   console.log('✅ Google Drive credentials set');
+  return tokens;
 };
 
 /**
@@ -333,11 +385,21 @@ const getAuthUrl = () => {
     'profile'
   ];
 
-  return oauth2Client.generateAuthUrl({
+  // Recreate OAuth client to ensure latest redirect URI
+  const freshOAuthClient = getOAuthClient();
+  const redirectUri = getRedirectUri();
+  
+  console.log('🔗 Generating Auth URL with redirect URI:', redirectUri);
+
+  const authUrl = freshOAuthClient.generateAuthUrl({
     access_type: 'offline',
     prompt: 'consent', // Forces refresh_token on repeat logins
     scope: scopes
   });
+  
+  console.log('🔗 Generated Auth URL:', authUrl);
+
+  return authUrl;
 };
 
 /**

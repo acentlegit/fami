@@ -4,67 +4,99 @@ const Album = require('../models/Album');
 const Family = require('../models/Family');
 const { protect } = require('../middleware/auth');
 
-// Try to use Cloudinary if configured, otherwise use local storage
-let upload, uploadHandler;
-try {
-  const cloudinary = require('../utils/cloudinary');
-  if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_CLOUD_NAME !== 'your_cloud_name') {
-    upload = cloudinary.upload;
-    uploadHandler = async (files) => {
-      const mediaFiles = [];
-      for (const file of files) {
-        const result = await cloudinary.uploadToCloudinary(file.buffer, 'family-albums');
+// Configure multer for memory storage (we'll handle file storage ourselves)
+const multer = require('multer');
+const upload = multer({ storage: multer.memoryStorage() });
+
+// Import storage utilities
+const s3Storage = require('../utils/s3Storage');
+const getBaseUrl = require('../utils/getBaseUrl');
+
+/**
+ * Smart storage handler for albums
+ * Uses S3 automatically when credentials are present
+ */
+const uploadHandler = async (files, user, familyName = null, albumName = null) => {
+  const mediaFiles = [];
+  
+  // Check if user has their own S3 configured
+  const hasUserS3 = s3Storage.isUserS3Configured(user);
+  
+  // Check if system S3 is configured (automatically enabled when credentials present)
+  const hasSystemS3 = s3Storage.isSystemS3Configured();
+  
+  // Determine storage method - S3 is used automatically when configured
+  let storageMethod = 'local';
+  if (hasUserS3) {
+    storageMethod = 's3';
+  } else if (hasSystemS3) {
+    storageMethod = 's3'; // Use S3 automatically when credentials are present
+  }
+  
+  console.log('📊 Album Storage:', storageMethod);
+  
+  // Upload based on selected method
+  for (const file of files) {
+    try {
+      if (storageMethod === 's3') {
+        // Upload to S3 with folder structure
+        const result = await s3Storage.uploadToS3(
+          file.buffer,
+          file.originalname,
+          file.mimetype,
+          user,
+          familyName,
+          albumName
+        );
+        
         mediaFiles.push({
-          filename: result.public_id,
-          url: result.secure_url,
-          description: ''
+          filename: result.filename,
+          url: result.url,
+          description: '',
+          s3Key: result.key,
+          source: 's3'
+        });
+        
+      } else {
+        // Upload to local storage
+        const fs = require('fs');
+        const path = require('path');
+        const crypto = require('crypto');
+        
+        const timestamp = Date.now();
+        const randomString = crypto.randomBytes(8).toString('hex');
+        const extension = file.originalname.split('.').pop();
+        const filename = `${timestamp}-${randomString}.${extension}`;
+        
+        const uploadsDir = path.join(__dirname, '../uploads');
+        if (!fs.existsSync(uploadsDir)) {
+          fs.mkdirSync(uploadsDir, { recursive: true });
+        }
+        
+        const filepath = path.join(uploadsDir, filename);
+        fs.writeFileSync(filepath, file.buffer);
+        
+        const baseUrl = getBaseUrl();
+        const url = `${baseUrl}/uploads/${filename}`;
+        
+        mediaFiles.push({
+          filename: filename,
+          url: url,
+          description: '',
+          source: 'local'
         });
       }
-      return mediaFiles;
-    };
-  } else {
-    throw new Error('Cloudinary not configured');
+      
+      console.log(`✅ Uploaded to ${storageMethod}:`, file.originalname);
+      
+    } catch (error) {
+      console.error(`❌ Error uploading ${file.originalname}:`, error.message);
+      throw error;
+    }
   }
-} catch (error) {
-  // Fallback to local storage
-  const multer = require('multer');
-  const path = require('path');
-  const fs = require('fs');
   
-  const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-      const uploadDir = path.join(__dirname, '../uploads');
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
-      cb(null, uploadDir);
-    },
-    filename: (req, file, cb) => {
-      const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-      cb(null, uniqueSuffix + '-' + file.originalname);
-    }
-  });
-  
-  upload = multer({ 
-    storage: storage,
-    limits: { fileSize: 50 * 1024 * 1024 } // 50MB
-  });
-  
-  uploadHandler = async (files) => {
-    const getBaseUrl = require('../utils/getBaseUrl');
-    const baseUrl = getBaseUrl();
-    const mediaFiles = [];
-    for (const file of files) {
-      const url = `${baseUrl}/uploads/${file.filename}`;
-      mediaFiles.push({
-        filename: file.filename,
-        url: url,
-        description: ''
-      });
-    }
-    return mediaFiles;
-  };
-}
+  return mediaFiles;
+};
 
 // @route   GET /api/albums/family/:familyId
 // @desc    Get all albums for a family
@@ -220,7 +252,11 @@ router.post('/:albumId/photos', protect, upload.array('photos', 20), async (req,
       return res.status(400).json({ success: false, message: 'No files uploaded' });
     }
 
-    const photos = await uploadHandler(req.files);
+    // Get user with S3 config
+    const User = require('../models/User');
+    const user = await User.findById(req.user._id).select('s3Config');
+    
+    const photos = await uploadHandler(req.files, user, family.name, album.name);
     const photosWithUser = photos.map(photo => ({
       ...photo,
       uploadedBy: req.user._id

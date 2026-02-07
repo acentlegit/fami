@@ -118,8 +118,13 @@ const Dashboard: React.FC = () => {
       setShowCreateModal(false);
       setNewFamily({ name: '', description: '' });
       fetchDashboardData();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error creating family:', error);
+      const errorMessage = error.response?.data?.message || 
+                          error.response?.data?.error || 
+                          error.message || 
+                          'Failed to create family. Please try again.';
+      alert(`Error: ${errorMessage}`);
     }
   };
 

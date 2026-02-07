@@ -12,13 +12,38 @@ const app = express();
 const server = http.createServer(app);
 const io = socketIO(server, {
   cors: {
-    origin: [
-      'http://localhost:3000',
-      'http://127.0.0.1:3000',
-      process.env.CLIENT_URL,
-      'http://fami-live.s3-website-us-east-1.amazonaws.com',
-      'https://fami-live.s3-website-us-east-1.amazonaws.com'
-    ].filter(Boolean),
+    origin: function (origin, callback) {
+      // Allow requests with no origin
+      if (!origin) return callback(null, true);
+      
+      const allowedOrigins = [
+        'http://localhost:3000',
+        'http://localhost:3001',
+        'http://localhost:5000',
+        'http://127.0.0.1:3000',
+        'http://127.0.0.1:3001',
+        'http://127.0.0.1:5000',
+        process.env.CLIENT_URL,
+        'http://fami-live.s3-website-us-east-1.amazonaws.com',
+        'https://fami-live.s3-website-us-east-1.amazonaws.com',
+        'https://www.fami.live',
+        'http://www.fami.live',
+        'https://fami.live',
+        'http://fami.live',
+        'http://34.229.219.184:5000'
+      ].filter(Boolean);
+      
+      // Allow any CloudFront domain (for HTTPS support)
+      const isCloudFront = origin.includes('.cloudfront.net');
+      const isS3 = origin.includes('s3-website') || origin.includes('amazonaws.com');
+      const isFamiDomain = origin.includes('fami.live');
+      
+      if (allowedOrigins.indexOf(origin) !== -1 || isCloudFront || isS3 || isFamiDomain) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
+    },
     methods: ['GET', 'POST'],
     credentials: true
   }
@@ -32,14 +57,26 @@ const corsOptions = {
     
     const allowedOrigins = [
       'http://localhost:3000',
+      'http://localhost:5000',
       'http://127.0.0.1:3000',
+      'http://127.0.0.1:5000',
       'http://localhost:3001',
       process.env.CLIENT_URL,
       'http://fami-live.s3-website-us-east-1.amazonaws.com',
-      'https://fami-live.s3-website-us-east-1.amazonaws.com'
+      'https://fami-live.s3-website-us-east-1.amazonaws.com',
+      'https://www.fami.live',
+      'http://www.fami.live',
+      'https://fami.live',
+      'http://fami.live',
+      'http://34.229.219.184:5000'
     ].filter(Boolean); // Remove undefined values
     
-    if (allowedOrigins.indexOf(origin) !== -1 || !origin) {
+    // Allow any CloudFront domain (for HTTPS support)
+    const isCloudFront = origin.includes('.cloudfront.net');
+    const isS3 = origin.includes('s3-website') || origin.includes('amazonaws.com');
+    const isFamiDomain = origin.includes('fami.live');
+    
+    if (allowedOrigins.indexOf(origin) !== -1 || isCloudFront || isS3 || isFamiDomain || !origin) {
       callback(null, true);
     } else {
       console.log('CORS blocked origin:', origin);
@@ -73,12 +110,66 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads'), {
 }));
 
 // MongoDB Connection
-mongoose.connect(process.env.MONGODB_URI, {
-  useNewUrlParser: true,
-  useUnifiedTopology: true
-})
-.then(() => console.log('✅ MongoDB Connected'))
-.catch(err => console.error('❌ MongoDB Connection Error:', err));
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/fami';
+console.log('🔌 Connecting to MongoDB...');
+console.log('📍 Connection string:', MONGODB_URI.replace(/\/\/.*@/, '//***:***@')); // Hide credentials if present
+
+// Connect to MongoDB - with connection state tracking
+let isMongoConnected = false;
+const connectDB = async () => {
+  try {
+    const conn = await mongoose.connect(MONGODB_URI, {
+      serverSelectionTimeoutMS: 10000,
+      socketTimeoutMS: 45000,
+      connectTimeoutMS: 10000,
+    });
+    
+    isMongoConnected = true;
+    console.log('✅ MongoDB Connected');
+    console.log(`📊 Database: ${conn.connection.db.databaseName}`);
+    console.log(`📍 Host: ${conn.connection.host}`);
+    console.log(`🔌 Port: ${conn.connection.port}`);
+    return conn;
+  } catch (err) {
+    console.error('❌ MongoDB Connection Error:', err.message);
+    console.error('Full error:', err);
+    console.log('⚠️  Server will continue but database features may not work');
+    console.log('💡 To fix:');
+    console.log('   1. Ensure MongoDB is running: net start MongoDB (Windows)');
+    console.log('   2. Check connection string in server/.env');
+    console.log('   3. Verify MongoDB is accessible on port 27017');
+    isMongoConnected = false;
+    throw err;
+  }
+};
+
+// Handle connection events
+mongoose.connection.on('connected', () => {
+  isMongoConnected = true;
+  console.log('✅ Mongoose connected to MongoDB');
+});
+
+mongoose.connection.on('error', (err) => {
+  isMongoConnected = false;
+  console.error('❌ Mongoose connection error:', err);
+});
+
+mongoose.connection.on('disconnected', () => {
+  isMongoConnected = false;
+  console.log('⚠️  Mongoose disconnected from MongoDB');
+});
+
+// Helper function to check if MongoDB is ready
+const isMongoReady = () => {
+  return mongoose.connection.readyState === 1 && isMongoConnected;
+};
+
+// Graceful shutdown
+process.on('SIGINT', async () => {
+  await mongoose.connection.close();
+  console.log('MongoDB connection closed through app termination');
+  process.exit(0);
+});
 
 // Socket.IO Connection
 io.on('connection', (socket) => {
@@ -112,73 +203,114 @@ app.use('/api/albums', require('./routes/albums'));
 app.use('/api/messages', require('./routes/messages'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/google-drive', require('./routes/googleDrive'));
+app.use('/api/s3-to-drive', require('./routes/s3ToDrive'));
 
-// Health check route (for compatibility)
-app.get('/health', (req, res) => {
-  res.json({ success: true, message: 'Server is healthy' });
-});
-
+// Health check route
 app.get('/api/health', (req, res) => {
-  res.json({ success: true, message: 'API is healthy' });
-});
-
-// Root route
-app.get('/', (req, res) => {
+  const readyState = mongoose.connection.readyState;
+  const states = {
+    0: 'Disconnected',
+    1: 'Connected',
+    2: 'Connecting',
+    3: 'Disconnecting'
+  };
+  
   res.json({ 
     success: true,
-    message: 'Fami API Server is running',
-    version: '1.0.0',
-    endpoints: {
-      health: '/api/health',
-      auth: '/api/auth',
-      families: '/api/families',
-      members: '/api/members',
-      memories: '/api/memories',
-      events: '/api/events'
+    status: 'OK', 
+    message: 'API is running',
+    timestamp: new Date().toISOString(),
+    mongodb: states[readyState] || 'Unknown',
+    mongodbState: readyState,
+    mongodbUri: process.env.MONGODB_URI ? 'Set' : 'Not set'
+  });
+});
+
+// Serve React frontend (production) - only if build folder exists
+// In development, frontend runs separately on port 3001
+const frontendPath = path.join(__dirname, '../client/build');
+const fs = require('fs');
+
+if (fs.existsSync(frontendPath) && fs.existsSync(path.join(frontendPath, 'index.html'))) {
+  console.log('✅ Serving frontend from:', frontendPath);
+  app.use(express.static(frontendPath, {
+    maxAge: '1d', // Cache static files for 1 day
+    etag: true
+  }));
+
+  // Handle React Router - send all non-API requests to index.html
+  // This MUST be last, after all API routes
+  app.get('*', (req, res) => {
+    // Only serve frontend if it's not an API route
+    if (!req.path.startsWith('/api') && !req.path.startsWith('/uploads')) {
+      res.sendFile(path.join(frontendPath, 'index.html'));
     }
   });
-});
-
-// Health Check (both /health and /api/health for compatibility)
-app.get('/health', (req, res) => {
-  res.json({ 
-    success: true,
-    status: 'OK', 
-    message: 'API is running',
-    timestamp: new Date().toISOString(),
-    mongodb: mongoose.connection.readyState === 1 ? 'Connected' : 'Disconnected'
-  });
-});
-
-app.get('/api/health', (req, res) => {
-  res.json({ 
-    success: true,
-    status: 'OK', 
-    message: 'API is running',
-    timestamp: new Date().toISOString(),
-    mongodb: mongoose.connection.readyState === 1 ? 'Connected' : 'Disconnected'
-  });
-});
-
-// 404 handler for undefined routes (but exclude /uploads)
-app.use((req, res, next) => {
-  // Don't handle 404 for /uploads - let it fall through to static file serving
-  if (req.path.startsWith('/uploads/')) {
-    return next();
-  }
+} else {
+  console.log('ℹ️  Frontend build not found. Running in API-only mode.');
+  console.log('ℹ️  Frontend should be running separately (e.g., on port 3001)');
   
-  res.status(404).json({ 
-    success: false,
-    message: 'Route not found',
-    path: req.path,
-    method: req.method
+  // In development, frontend is served separately
+  app.get('*', (req, res) => {
+    if (!req.path.startsWith('/api') && !req.path.startsWith('/uploads')) {
+      res.status(200).json({ 
+        success: true, 
+        message: 'Fami API Server', 
+        mode: 'development',
+        frontend: 'Run separately on port 3001',
+        api: 'http://localhost:5000/api',
+        health: 'http://localhost:5000/api/health'
+      });
+    }
   });
+}
+
+// Handle 404 for unmatched API routes (must be after all route registrations)
+app.use('/api/*', (req, res) => {
+  res.status(404).json({ success: false, message: 'API route not found', path: req.path, method: req.method });
 });
 
 const PORT = process.env.PORT || 5000;
-const HOST = process.env.HOST || '0.0.0.0'; // Listen on all network interfaces
+// For development, use localhost. For production/Docker, use 0.0.0.0
+const HOST = process.env.NODE_ENV === 'production' ? (process.env.HOST || '0.0.0.0') : 'localhost';
 
-server.listen(PORT, HOST, () => {
-  console.log(`🚀 Server running on http://${HOST}:${PORT}`);
-  console.log(`📡 Accessible from: http://localhost:${PORT} or http://your-ec2-ip:${PORT}`);
-});
+// Start MongoDB connection first, then start server
+(async () => {
+  try {
+    console.log('⏳ Waiting for MongoDB connection...');
+    await connectDB();
+    console.log('✅ MongoDB ready, starting server...');
+    
+    server.listen(PORT, HOST, () => {
+      console.log(`🚀 Server running on http://${HOST}:${PORT}`);
+      console.log(`📡 Accessible from: http://localhost:${PORT}`);
+      if (HOST === '0.0.0.0') {
+        console.log(`📡 Also accessible from: http://your-ec2-ip:${PORT}`);
+      }
+      console.log('✅ All services ready!');
+    });
+  } catch (err) {
+    console.error('❌ Failed to connect to MongoDB, starting server anyway...');
+    console.error('⚠️  Database features will not work until MongoDB is connected');
+    console.error('💡 The server will retry connection automatically');
+    
+    server.listen(PORT, HOST, () => {
+      console.log(`🚀 Server running on http://${HOST}:${PORT}`);
+      console.log(`📡 Accessible from: http://localhost:${PORT}`);
+      if (HOST === '0.0.0.0') {
+        console.log(`📡 Also accessible from: http://your-ec2-ip:${PORT}`);
+      }
+      console.log('⚠️  Waiting for MongoDB connection...');
+    });
+    
+    // Retry connection in background
+    setTimeout(async () => {
+      try {
+        await connectDB();
+        console.log('✅ MongoDB connected successfully!');
+      } catch (retryErr) {
+        console.error('❌ MongoDB retry failed:', retryErr.message);
+      }
+    }, 5000);
+  }
+})();

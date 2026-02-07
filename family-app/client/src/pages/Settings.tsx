@@ -3,8 +3,7 @@ import Layout from '../components/Layout';
 import { colors } from '../styles/colors';
 import { useAuth } from '../context/AuthContext';
 import { FaUser, FaBell, FaLock, FaShieldAlt, FaCamera, FaTrash, FaCloud, FaHdd } from 'react-icons/fa';
-import axios from 'axios';
-import { API_URL } from '../config/api';
+import api, { getApiUrl } from '../config/api';
 
 const Settings: React.FC = () => {
   const { user, setUser } = useAuth();
@@ -19,7 +18,13 @@ const Settings: React.FC = () => {
     email: user?.email || '',
     phone: user?.phone || '',
     dateOfBirth: user?.dateOfBirth || '',
-    gender: user?.gender || ''
+    gender: user?.gender || '',
+    hobbies: user?.hobbies || '',
+    occupation: user?.occupation || '',
+    bio: user?.bio || '',
+    address: user?.address || '',
+    city: user?.city || '',
+    country: user?.country || ''
   });
   
   // Password state
@@ -42,6 +47,17 @@ const Settings: React.FC = () => {
     profileVisibility: 'everyone'
   });
 
+  // S3 Configuration state
+  const [s3Config, setS3Config] = useState({
+    accessKeyId: '',
+    secretAccessKey: '',
+    bucket: '',
+    region: 'us-east-1',
+    enabled: false
+  });
+  const [s3Testing, setS3Testing] = useState(false);
+  const [hasExistingSecretKey, setHasExistingSecretKey] = useState(false);
+
   useEffect(() => {
     if (user) {
       setProfileData({
@@ -50,10 +66,38 @@ const Settings: React.FC = () => {
         email: user.email || '',
         phone: user.phone || '',
         dateOfBirth: user.dateOfBirth || '',
-        gender: user.gender || ''
+        gender: user.gender || '',
+        hobbies: user.hobbies || '',
+        occupation: user.occupation || '',
+        bio: user.bio || '',
+        address: user.address || '',
+        city: user.city || '',
+        country: user.country || ''
       });
+      
+      // Load S3 configuration
+      loadS3Config();
     }
   }, [user]);
+
+  const loadS3Config = async () => {
+    try {
+      const response = await api.get('/auth/s3-config');
+      if (response.data.success) {
+        const config = response.data.config;
+        setS3Config({
+          accessKeyId: config.accessKeyId || '',
+          secretAccessKey: '', // Never load secret key
+          bucket: config.bucket || '',
+          region: config.region || 'us-east-1',
+          enabled: config.enabled || false
+        });
+        setHasExistingSecretKey(config.hasSecretKey);
+      }
+    } catch (error) {
+      console.error('Error loading S3 config:', error);
+    }
+  };
 
   const showMessage = (type: string, text: string) => {
     setMessage({ type, text });
@@ -64,18 +108,14 @@ const Settings: React.FC = () => {
     e.preventDefault();
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.put(
-        `${API_URL}/auth/update-profile`,
-        profileData,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const response = await api.put('/auth/update-profile', profileData);
       
       if (response.data.success) {
         setUser(response.data.user);
         showMessage('success', 'Profile updated successfully!');
       }
     } catch (error: any) {
+      console.error('Error updating profile:', error);
       showMessage('error', error.response?.data?.message || 'Failed to update profile');
     } finally {
       setLoading(false);
@@ -97,21 +137,17 @@ const Settings: React.FC = () => {
     
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.put(
-        `${API_URL}/auth/change-password`,
-        {
-          currentPassword: passwordData.currentPassword,
-          newPassword: passwordData.newPassword
-        },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const response = await api.put('/auth/change-password', {
+        currentPassword: passwordData.currentPassword,
+        newPassword: passwordData.newPassword
+      });
       
       if (response.data.success) {
         setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
         showMessage('success', 'Password changed successfully!');
       }
     } catch (error: any) {
+      console.error('Error changing password:', error);
       showMessage('error', error.response?.data?.message || 'Failed to change password');
     } finally {
       setLoading(false);
@@ -122,28 +158,37 @@ const Settings: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      showMessage('error', 'Please select an image file');
+      return;
+    }
+    
+    // Validate file size (max 5MB)
+    if (file.size > 5 * 1024 * 1024) {
+      showMessage('error', 'Image size must be less than 5MB');
+      return;
+    }
+    
     const formData = new FormData();
     formData.append('avatar', file);
     
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.post(
-        `${API_URL}/auth/upload-avatar`,
-        formData,
-        { 
-          headers: { 
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'multipart/form-data'
-          } 
+      const response = await api.post('/auth/upload-avatar', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data'
         }
-      );
+      });
       
       if (response.data.success) {
         setUser(response.data.user);
         showMessage('success', 'Avatar updated successfully!');
+        // Reset file input
+        e.target.value = '';
       }
     } catch (error: any) {
+      console.error('Error uploading avatar:', error);
       showMessage('error', error.response?.data?.message || 'Failed to upload avatar');
     } finally {
       setLoading(false);
@@ -153,17 +198,13 @@ const Settings: React.FC = () => {
   const handleNotificationUpdate = async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.put(
-        `${API_URL}/auth/update-notifications`,
-        notifications,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const response = await api.put('/auth/update-notifications', notifications);
       
       if (response.data.success) {
         showMessage('success', 'Notification preferences updated!');
       }
     } catch (error: any) {
+      console.error('Error updating notifications:', error);
       showMessage('error', error.response?.data?.message || 'Failed to update notifications');
     } finally {
       setLoading(false);
@@ -173,17 +214,13 @@ const Settings: React.FC = () => {
   const handlePrivacyUpdate = async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.put(
-        `${API_URL}/auth/update-privacy`,
-        privacy,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const response = await api.put('/auth/update-privacy', privacy);
       
       if (response.data.success) {
         showMessage('success', 'Privacy settings updated!');
       }
     } catch (error: any) {
+      console.error('Error updating privacy:', error);
       showMessage('error', error.response?.data?.message || 'Failed to update privacy settings');
     } finally {
       setLoading(false);
@@ -192,35 +229,27 @@ const Settings: React.FC = () => {
 
   const tabs = [
     { id: 'profile', label: 'Profile', icon: FaUser },
+    { id: 'storage', label: 'Storage', icon: FaCloud },
     { id: 'notifications', label: 'Notifications', icon: FaBell },
     { id: 'privacy', label: 'Privacy', icon: FaLock },
     { id: 'security', label: 'Security', icon: FaShieldAlt }
   ];
 
   const handleConnectGoogleDrive = async () => {
-    if (!passcodeInput) {
-      showMessage('error', 'Please enter your Google Drive passcode');
-      return;
-    }
-    
-    setLoadingStorage(true);
+    setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${API_URL}/google-drive/auth-url`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await api.get('/google-drive/auth-url');
       
       if (response.data.success && response.data.authUrl) {
-        // Store passcode in sessionStorage to use after OAuth callback
-        sessionStorage.setItem('googleDrivePasscode', passcodeInput);
         window.location.href = response.data.authUrl;
       } else {
         showMessage('error', response.data.message || 'Failed to get authorization URL');
       }
     } catch (error: any) {
+      console.error('Error connecting Google Drive:', error);
       showMessage('error', error.response?.data?.message || 'Failed to connect Google Drive');
     } finally {
-      setLoadingStorage(false);
+      setLoading(false);
     }
   };
 
@@ -229,21 +258,82 @@ const Settings: React.FC = () => {
       return;
     }
     
-    setLoadingStorage(true);
+    setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.post(`${API_URL}/google-drive/disconnect`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await api.post('/google-drive/disconnect', {});
       
       if (response.data.success) {
         showMessage('success', 'Google Drive disconnected successfully');
-        fetchStorageStatus();
       }
     } catch (error: any) {
+      console.error('Error disconnecting Google Drive:', error);
       showMessage('error', error.response?.data?.message || 'Failed to disconnect Google Drive');
     } finally {
-      setLoadingStorage(false);
+      setLoading(false);
+    }
+  };
+
+  const handleTestS3Config = async () => {
+    if (!s3Config.accessKeyId || !s3Config.bucket) {
+      showMessage('error', 'Please fill in Access Key ID and Bucket Name');
+      return;
+    }
+
+    if (!s3Config.secretAccessKey && !hasExistingSecretKey) {
+      showMessage('error', 'Please provide Secret Access Key');
+      return;
+    }
+
+    setS3Testing(true);
+    try {
+      const testData: any = {
+        accessKeyId: s3Config.accessKeyId,
+        bucket: s3Config.bucket,
+        region: s3Config.region
+      };
+
+      // Only send secret key if it's been changed
+      if (s3Config.secretAccessKey) {
+        testData.secretAccessKey = s3Config.secretAccessKey;
+      }
+
+      const response = await api.post('/auth/test-s3-config', testData);
+      
+      if (response.data.success) {
+        showMessage('success', 'S3 connection successful! Configuration is valid.');
+      }
+    } catch (error: any) {
+      console.error('Error testing S3 config:', error);
+      showMessage('error', error.response?.data?.message || 'Failed to connect to S3');
+    } finally {
+      setS3Testing(false);
+    }
+  };
+
+  const handleSaveS3Config = async () => {
+    if (s3Config.enabled && (!s3Config.accessKeyId || !s3Config.bucket)) {
+      showMessage('error', 'Please fill in Access Key ID and Bucket Name');
+      return;
+    }
+
+    if (s3Config.enabled && !s3Config.secretAccessKey && !hasExistingSecretKey) {
+      showMessage('error', 'Please provide Secret Access Key');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await api.put('/auth/update-s3-config', s3Config);
+      
+      if (response.data.success) {
+        showMessage('success', 'S3 configuration saved successfully!');
+        await loadS3Config(); // Reload config
+      }
+    } catch (error: any) {
+      console.error('Error saving S3 config:', error);
+      showMessage('error', error.response?.data?.message || 'Failed to save S3 configuration');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -325,7 +415,8 @@ const Settings: React.FC = () => {
                       width: '120px',
                       height: '120px',
                       borderRadius: '50%',
-                      background: user?.avatar ? `url(${user.avatar})` : colors.primarySoft,
+                      backgroundColor: user?.avatar ? 'transparent' : colors.primarySoft,
+                      backgroundImage: user?.avatar ? `url(${user.avatar})` : 'none',
                       backgroundSize: 'cover',
                       backgroundPosition: 'center',
                       display: 'flex',
@@ -486,6 +577,134 @@ const Settings: React.FC = () => {
                       </select>
                     </div>
                   </div>
+                  
+                  {/* Additional Personal Information */}
+                  <div style={{ marginTop: '8px', paddingTop: '24px', borderTop: `1px solid ${colors.border}` }}>
+                    <h4 style={{ fontSize: '16px', color: colors.title, margin: '0 0 16px 0' }}>Additional Information</h4>
+                  </div>
+                  
+                  <div>
+                    <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                      Occupation / Job
+                    </label>
+                    <input
+                      type="text"
+                      value={profileData.occupation}
+                      onChange={(e) => setProfileData({ ...profileData, occupation: e.target.value })}
+                      placeholder="e.g., Software Engineer, Teacher, Doctor"
+                      style={{
+                        width: '100%',
+                        padding: '12px 16px',
+                        border: `1px solid ${colors.border}`,
+                        borderRadius: '8px',
+                        fontSize: '15px',
+                        outline: 'none'
+                      }}
+                    />
+                  </div>
+                  
+                  <div>
+                    <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                      Hobbies & Interests
+                    </label>
+                    <input
+                      type="text"
+                      value={profileData.hobbies}
+                      onChange={(e) => setProfileData({ ...profileData, hobbies: e.target.value })}
+                      placeholder="e.g., Reading, Photography, Traveling, Sports"
+                      style={{
+                        width: '100%',
+                        padding: '12px 16px',
+                        border: `1px solid ${colors.border}`,
+                        borderRadius: '8px',
+                        fontSize: '15px',
+                        outline: 'none'
+                      }}
+                    />
+                  </div>
+                  
+                  <div>
+                    <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                      Bio / About Me
+                    </label>
+                    <textarea
+                      value={profileData.bio}
+                      onChange={(e) => setProfileData({ ...profileData, bio: e.target.value })}
+                      placeholder="Tell us about yourself..."
+                      rows={4}
+                      style={{
+                        width: '100%',
+                        padding: '12px 16px',
+                        border: `1px solid ${colors.border}`,
+                        borderRadius: '8px',
+                        fontSize: '15px',
+                        outline: 'none',
+                        resize: 'vertical'
+                      }}
+                    />
+                  </div>
+                  
+                  <div>
+                    <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                      Address
+                    </label>
+                    <input
+                      type="text"
+                      value={profileData.address}
+                      onChange={(e) => setProfileData({ ...profileData, address: e.target.value })}
+                      placeholder="Street address"
+                      style={{
+                        width: '100%',
+                        padding: '12px 16px',
+                        border: `1px solid ${colors.border}`,
+                        borderRadius: '8px',
+                        fontSize: '15px',
+                        outline: 'none'
+                      }}
+                    />
+                  </div>
+                  
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                    <div>
+                      <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                        City
+                      </label>
+                      <input
+                        type="text"
+                        value={profileData.city}
+                        onChange={(e) => setProfileData({ ...profileData, city: e.target.value })}
+                        placeholder="City"
+                        style={{
+                          width: '100%',
+                          padding: '12px 16px',
+                          border: `1px solid ${colors.border}`,
+                          borderRadius: '8px',
+                          fontSize: '15px',
+                          outline: 'none'
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                        Country
+                      </label>
+                      <input
+                        type="text"
+                        value={profileData.country}
+                        onChange={(e) => setProfileData({ ...profileData, country: e.target.value })}
+                        placeholder="Country"
+                        style={{
+                          width: '100%',
+                          padding: '12px 16px',
+                          border: `1px solid ${colors.border}`,
+                          borderRadius: '8px',
+                          fontSize: '15px',
+                          outline: 'none'
+                        }}
+                      />
+                    </div>
+                  </div>
+                  
                   <button
                     type="submit"
                     disabled={loading}

@@ -3,50 +3,144 @@ const router = express.Router();
 const Memory = require('../models/Memory');
 const { protect } = require('../middleware/auth');
 const mongoose = require('mongoose');
+const multer = require('multer');
 
-// Try to use Cloudinary if configured, otherwise use local storage
-let upload, uploadHandler;
-try {
-  const cloudinary = require('../utils/cloudinary');
-  if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_CLOUD_NAME !== 'your_cloud_name') {
-    upload = cloudinary.upload;
-    uploadHandler = async (files) => {
-      const mediaFiles = [];
-      for (const file of files) {
-        const result = await cloudinary.uploadToCloudinary(file.buffer, 'family-media');
+// Configure multer for memory storage (we'll handle file storage ourselves)
+const upload = multer({ storage: multer.memoryStorage() });
+
+// Import storage utilities
+const s3Storage = require('../utils/s3Storage');
+const localStorage = require('../utils/localStorage');
+const getBaseUrl = require('../utils/getBaseUrl');
+
+/**
+ * Smart storage handler - automatically detects environment
+ * Priority: Google Drive (if connected) > S3 (if configured) > Local (fallback)
+ * Note: S3 is used automatically when AWS credentials are present, no NODE_ENV check needed
+ */
+const uploadToStorage = async (files, user, familyName = null, eventName = null) => {
+  const mediaFiles = [];
+  
+  // Check if user has Google Drive connected
+  const hasGoogleDrive = user && user.googleDriveTokens && user.googleDriveTokens.access_token;
+  
+  // Check if user has their own S3 configured
+  const hasUserS3 = s3Storage.isUserS3Configured(user);
+  
+  // Check if system S3 is configured (production environment)
+  const hasSystemS3 = s3Storage.isSystemS3Configured();
+  
+  // Check if running in production
+  const isProduction = process.env.NODE_ENV === 'production';
+  
+  console.log('📊 Storage Detection:');
+  console.log('  Google Drive:', hasGoogleDrive ? '✅ Connected' : '❌ Not connected');
+  console.log('  User S3:', hasUserS3 ? '✅ Configured' : '❌ Not configured');
+  console.log('  System S3:', hasSystemS3 ? '✅ Configured' : '❌ Not configured');
+  console.log('  Family Name:', familyName || 'Not provided');
+  console.log('  Event Name:', eventName || 'Not provided');
+  
+  // Determine storage method - S3 is used automatically when configured
+  let storageMethod = 'local';
+  if (hasGoogleDrive) {
+    storageMethod = 'googleDrive';
+  } else if (hasUserS3) {
+    storageMethod = 's3';
+  } else if (hasSystemS3) {
+    storageMethod = 's3'; // Use S3 automatically when credentials are present
+  }
+  
+  console.log('  Selected Storage:', storageMethod);
+  
+  // Upload based on selected method
+  for (const file of files) {
+    try {
+      let result;
+      
+      if (storageMethod === 'googleDrive') {
+        // Upload to Google Drive
+        const googleDrive = require('../utils/googleDrive');
+        await googleDrive.setCredentials(user.googleDriveTokens);
+        result = await googleDrive.uploadToDrive(
+          file.buffer,
+          file.originalname,
+          file.mimetype,
+          null,
+          eventName
+        );
+        
         mediaFiles.push({
           _id: new mongoose.Types.ObjectId(),
           type: file.mimetype.startsWith('image') ? 'image' : 'video',
-          url: result.secure_url,
-          thumbnail: result.secure_url
+          url: result.url,
+          thumbnail: result.thumbnailLink || result.url,
+          googleDriveId: result.fileId,
+          source: 'googleDrive'
+        });
+        
+      } else if (storageMethod === 's3') {
+        // Upload to S3 with folder structure
+        result = await s3Storage.uploadToS3(
+          file.buffer,
+          file.originalname,
+          file.mimetype,
+          user,
+          familyName,
+          eventName
+        );
+        
+        mediaFiles.push({
+          _id: new mongoose.Types.ObjectId(),
+          type: file.mimetype.startsWith('image') ? 'image' : 'video',
+          url: result.url,
+          thumbnail: result.url,
+          s3Key: result.key,
+          source: 's3'
+        });
+        
+      } else {
+        // Upload to local storage
+        // Save file locally first
+        const fs = require('fs');
+        const path = require('path');
+        const crypto = require('crypto');
+        
+        const timestamp = Date.now();
+        const randomString = crypto.randomBytes(8).toString('hex');
+        const extension = file.originalname.split('.').pop();
+        const filename = `${timestamp}-${randomString}.${extension}`;
+        
+        const uploadsDir = path.join(__dirname, '../uploads');
+        if (!fs.existsSync(uploadsDir)) {
+          fs.mkdirSync(uploadsDir, { recursive: true });
+        }
+        
+        const filepath = path.join(uploadsDir, filename);
+        fs.writeFileSync(filepath, file.buffer);
+        
+        const baseUrl = getBaseUrl();
+        const url = `${baseUrl}/uploads/${filename}`;
+        
+        mediaFiles.push({
+          _id: new mongoose.Types.ObjectId(),
+          type: file.mimetype.startsWith('image') ? 'image' : 'video',
+          url: url,
+          thumbnail: url,
+          filename: filename,
+          source: 'local'
         });
       }
-      return mediaFiles;
-    };
-  } else {
-    throw new Error('Cloudinary not configured');
-  }
-} catch (error) {
-  // Fallback to local storage
-  const localStorage = require('../utils/localStorage');
-  const getBaseUrl = require('../utils/getBaseUrl');
-  upload = localStorage.upload;
-  uploadHandler = async (files) => {
-    const mediaFiles = [];
-    const baseUrl = getBaseUrl();
-    for (const file of files) {
-      const url = `${baseUrl}/uploads/${file.filename}`;
-      mediaFiles.push({
-        _id: new mongoose.Types.ObjectId(),
-        type: file.mimetype.startsWith('image') ? 'image' : 'video',
-        url: url,
-        thumbnail: url,
-        filename: file.filename
-      });
+      
+      console.log(`✅ Uploaded to ${storageMethod}:`, file.originalname);
+      
+    } catch (error) {
+      console.error(`❌ Error uploading ${file.originalname}:`, error.message);
+      throw error;
     }
-    return mediaFiles;
-  };
-}
+  }
+  
+  return mediaFiles;
+};
 
 // @route   GET /api/media/:familyId
 // @desc    Get all media for a family
@@ -89,95 +183,34 @@ router.get('/:familyId', protect, async (req, res) => {
 });
 
 // @route   POST /api/media/:familyId
-// @desc    Upload media to family (creates a memory) - Google Drive or Local Storage
+// @desc    Upload media to family (creates a memory) - Smart Storage (S3/Google Drive/Local)
 // @access  Private
 router.post('/:familyId', protect, upload.array('media', 10), async (req, res) => {
   try {
-    console.log('Upload request received');
-    console.log('Files:', req.files);
-    console.log('Family ID:', req.params.familyId);
-    console.log('Use Google Drive:', req.body.useGoogleDrive);
+    console.log('📤 Upload request received');
+    console.log('  Files:', req.files?.length || 0);
+    console.log('  Family ID:', req.params.familyId);
 
     if (!req.files || req.files.length === 0) {
       return res.status(400).json({ success: false, message: 'No files uploaded' });
     }
 
-    const mediaFiles = [];
-    const useGoogleDrive = req.body.useGoogleDrive === 'true';
-
-    // Try Google Drive if requested and connected
-    if (useGoogleDrive) {
-      try {
-        const User = require('../models/User');
-        const googleDrive = require('../utils/googleDrive');
-        const user = await User.findById(req.user._id).select('googleDriveTokens');
-        
-        if (user.googleDriveTokens && user.googleDriveTokens.access_token) {
-          console.log('Using Google Drive for upload');
-          googleDrive.setCredentials(user.googleDriveTokens);
-
-          // Create a folder for this family if it doesn't exist
-          const Family = require('../models/Family');
-          const family = await Family.findById(req.params.familyId);
-          const folderName = `Fami - ${family.name}`;
-          
-          // Get event name if provided (for folder structure: fami -> eventName)
-          const eventName = req.body.eventName || null;
-          
-          // Upload each file to Google Drive
-          // Folder structure: fami -> eventName (if provided) -> files
-          for (const file of req.files) {
-            try {
-              const driveResult = await googleDrive.uploadToDrive(
-                file.buffer,
-                file.originalname,
-                file.mimetype,
-                null, // folderId - let it create fami folder structure
-                eventName // eventName - creates event subfolder if provided
-              );
-              
-              mediaFiles.push({
-                _id: new mongoose.Types.ObjectId(),
-                type: file.mimetype.startsWith('image') ? 'image' : 'video',
-                url: driveResult.webContentLink || driveResult.webViewLink || driveResult.url,
-                thumbnail: driveResult.thumbnailLink || driveResult.webViewLink || driveResult.url,
-                googleDriveId: driveResult.fileId,
-                source: 'googleDrive'
-              });
-            } catch (driveError) {
-              console.error('Error uploading to Google Drive:', driveError);
-              // Fall back to local storage on error
-              console.log('Falling back to local storage');
-              break;
-            }
-          }
-        }
-      } catch (error) {
-        console.error('Google Drive error:', error);
-        // Fall through to local storage
-      }
-    }
-
-    // Use local storage if Google Drive not used or failed
-    if (mediaFiles.length === 0) {
-      console.log('Using local storage for upload');
-      const getBaseUrl = require('../utils/getBaseUrl');
-      const baseUrl = getBaseUrl();
-      
-      for (const file of req.files) {
-        const url = `${baseUrl}/uploads/${file.filename}`;
-        mediaFiles.push({
-          _id: new mongoose.Types.ObjectId(),
-          type: file.mimetype.startsWith('image') ? 'image' : 'video',
-          url: url,
-          thumbnail: url,
-          filename: file.filename,
-          source: 'localStorage'
-        });
-      }
-    }
+    // Get user with Google Drive tokens and S3 config
+    const User = require('../models/User');
+    const user = await User.findById(req.user._id).select('googleDriveTokens s3Config');
     
-    console.log('Media files processed:', mediaFiles.length, 'files');
+    // Get family name for folder structure
+    const Family = require('../models/Family');
+    const family = await Family.findById(req.params.familyId).select('name');
+    const familyName = family ? family.name : null;
+    
+    // Get event name if provided
+    const eventName = req.body.eventName || null;
+    
+    // Upload using smart storage handler
+    const mediaFiles = await uploadToStorage(req.files, user, familyName, eventName);
+    
+    console.log('✅ Media files processed:', mediaFiles.length, 'files');
 
     // Create a memory for the uploaded media
     const memory = await Memory.create({
@@ -191,10 +224,10 @@ router.post('/:familyId', protect, upload.array('media', 10), async (req, res) =
     const populatedMemory = await Memory.findById(memory._id)
       .populate('createdBy', 'firstName lastName avatar');
 
-    console.log('Memory created successfully:', populatedMemory._id);
+    console.log('✅ Memory created successfully:', populatedMemory._id);
     res.status(201).json({ success: true, data: populatedMemory });
   } catch (error) {
-    console.error('Error uploading media:', error);
+    console.error('❌ Error uploading media:', error);
     res.status(500).json({ success: false, message: error.message, error: error.toString() });
   }
 });

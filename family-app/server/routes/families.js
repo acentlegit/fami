@@ -5,42 +5,68 @@ const { protect } = require('../middleware/auth');
 const { upload, uploadToCloudinary } = require('../utils/cloudinary');
 
 // @route   GET /api/families/template/download
-// @desc    Download Excel template for importing members
+// @desc    Download Excel template for importing members (with real data if familyId provided)
 // @access  Private
 router.get('/template/download', protect, async (req, res) => {
   try {
     console.log('📥 Generating family members template...');
     const XLSX = require('xlsx');
+    const Member = require('../models/Member');
     
-    const templateData = [
-      {
-        'First Name': 'John',
-        'Last Name': 'Doe',
-        'Email': 'john@example.com',
-        'Gender': 'Male',
-        'Relationship': 'Father',
-        'Date of Birth': '1980-01-15',
-        'Generation': 0
-      },
-      {
-        'First Name': 'Jane',
-        'Last Name': 'Doe',
-        'Email': 'jane@example.com',
-        'Gender': 'Female',
-        'Relationship': 'Mother',
-        'Date of Birth': '1982-03-20',
-        'Generation': 0
-      },
-      {
-        'First Name': 'Mike',
-        'Last Name': 'Doe',
-        'Email': 'mike@example.com',
-        'Gender': 'Male',
-        'Relationship': 'Son',
-        'Date of Birth': '2005-07-10',
-        'Generation': 1
+    // Check if familyId is provided in query
+    const { familyId } = req.query;
+    let templateData = [];
+    
+    if (familyId) {
+      // Export real family data
+      const members = await Member.find({ family: familyId })
+        .populate('father', 'firstName lastName')
+        .populate('mother', 'firstName lastName')
+        .populate('spouse', 'firstName lastName');
+      
+      if (members.length > 0) {
+        templateData = members.map(member => ({
+          'First Name': member.firstName || '',
+          'Last Name': member.lastName || '',
+          'Email': member.email || '',
+          'Gender': member.gender || '',
+          'Relationship': member.relationship || '',
+          'Date of Birth': member.dateOfBirth ? new Date(member.dateOfBirth).toISOString().split('T')[0] : '',
+          'Generation': member.generation !== undefined ? member.generation : 0,
+          'Father': member.father ? `${member.father.firstName} ${member.father.lastName}` : '',
+          'Mother': member.mother ? `${member.mother.firstName} ${member.mother.lastName}` : '',
+          'Spouse': member.spouse ? `${member.spouse.firstName} ${member.spouse.lastName}` : ''
+        }));
+      } else {
+        // Empty template if no members
+        templateData = [{
+          'First Name': '',
+          'Last Name': '',
+          'Email': '',
+          'Gender': '',
+          'Relationship': '',
+          'Date of Birth': '',
+          'Generation': '',
+          'Father': '',
+          'Mother': '',
+          'Spouse': ''
+        }];
       }
-    ];
+    } else {
+      // Default empty template
+      templateData = [{
+        'First Name': '',
+        'Last Name': '',
+        'Email': '',
+        'Gender': '',
+        'Relationship': '',
+        'Date of Birth': '',
+        'Generation': '',
+        'Father': '',
+        'Mother': '',
+        'Spouse': ''
+      }];
+    }
     
     const worksheet = XLSX.utils.json_to_sheet(templateData);
     

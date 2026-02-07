@@ -7,6 +7,15 @@ interface User {
   firstName: string;
   lastName: string;
   avatar?: string;
+  phone?: string;
+  dateOfBirth?: string;
+  gender?: string;
+  hobbies?: string;
+  occupation?: string;
+  bio?: string;
+  address?: string;
+  city?: string;
+  country?: string;
 }
 
 interface AuthContextType {
@@ -16,6 +25,7 @@ interface AuthContextType {
   register: (data: RegisterData) => Promise<void>;
   logout: () => void;
   loading: boolean;
+  setUser: (user: User | null) => void;
 }
 
 interface RegisterData {
@@ -73,7 +83,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, login, register, logout, loading }}>
+    <AuthContext.Provider value={{ user, token, login, register, logout, loading, setUser }}>
       {children}
     </AuthContext.Provider>
   );

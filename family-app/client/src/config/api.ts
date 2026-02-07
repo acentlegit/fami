@@ -2,26 +2,55 @@ import axios from 'axios';
 
 // Get API URL from runtime config (for production) or environment variable (for development)
 export const getApiUrl = () => {
-  // Production backend URL (fallback if config.js not loaded)
-  const PRODUCTION_API_URL = 'http://34.229.219.184:5000/api';
+  // Production backend URLs
+  const PRODUCTION_API_URL_HTTP = 'http://100.31.88.16:5000/api';
+  const PRODUCTION_API_URL_HTTPS = 'https://api.fami.live/api'; // Use API subdomain if available
   
   // Check if running in browser
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname;
+    const protocol = window.location.protocol;
+    const isHTTPS = protocol === 'https:';
     
-    // PRIORITY 1: If running on localhost, ALWAYS use localhost API (override config.js)
+    // PRIORITY 1: If running on localhost, detect which port to use
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      const port = window.location.port;
+      // If frontend is on port 3001 (Docker), use backend on port 5001
+      if (port === '3001') {
+        return 'http://localhost:5001/api';
+      }
+      // Otherwise use port 5000 (local development)
       return 'http://localhost:5000/api';
     }
     
-    // PRIORITY 2: Check if we're on S3 (production) - use production API
-    if (hostname.includes('s3-website') || hostname.includes('amazonaws.com')) {
-      return PRODUCTION_API_URL;
+    // PRIORITY 2: Check if config.js set the URL (for custom configurations)
+    if ((window as any).REACT_APP_API_URL) {
+      const configUrl = (window as any).REACT_APP_API_URL;
+      // If config.js provides a relative URL, make it absolute based on current protocol
+      if (configUrl.startsWith('/')) {
+        return `${protocol}//${hostname}${configUrl}`;
+      }
+      return configUrl;
     }
     
-    // PRIORITY 3: Check if config.js set the URL (for other production environments)
-    if ((window as any).REACT_APP_API_URL) {
-      return (window as any).REACT_APP_API_URL;
+    // PRIORITY 3: If on fami.live domain (HTTPS), use HTTPS API
+    if (hostname.includes('fami.live')) {
+      // Try HTTPS API subdomain first, fallback to HTTP if not available
+      return PRODUCTION_API_URL_HTTPS;
+    }
+    
+    // PRIORITY 4: Check if we're on S3 (production) - use production API
+    if (hostname.includes('s3-website') || hostname.includes('amazonaws.com')) {
+      // If frontend is on HTTPS (CloudFront), use HTTPS API
+      if (isHTTPS) {
+        return PRODUCTION_API_URL_HTTPS;
+      }
+      return PRODUCTION_API_URL_HTTP;
+    }
+    
+    // PRIORITY 5: If frontend is on HTTPS, use HTTPS API to avoid mixed content
+    if (isHTTPS) {
+      return PRODUCTION_API_URL_HTTPS;
     }
   }
   
@@ -49,10 +78,8 @@ api.interceptors.request.use(
     if (apiUrl) {
       config.baseURL = apiUrl;
     }
-    // Debug log (remove in production)
-    if (process.env.NODE_ENV === 'development') {
-      console.log('API Request to:', config.baseURL + (config.url || ''));
-    }
+    // Debug log (always log in production to help troubleshoot)
+    console.log('API Request to:', config.baseURL + (config.url || ''));
     return config;
   },
   (error) => {

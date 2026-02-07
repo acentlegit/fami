@@ -24,6 +24,14 @@ const upload = multer({
 });
 
 const uploadToCloudinary = (buffer, folder = 'family-app') => {
+  // Check if Cloudinary is configured
+  if (!process.env.CLOUDINARY_CLOUD_NAME || 
+      !process.env.CLOUDINARY_API_KEY || 
+      !process.env.CLOUDINARY_API_SECRET ||
+      process.env.CLOUDINARY_CLOUD_NAME === 'your_cloud_name') {
+    throw new Error('Cloudinary not configured');
+  }
+  
   return new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
       { folder: folder, resource_type: 'auto' },
