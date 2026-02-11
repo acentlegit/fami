@@ -79,7 +79,7 @@ const Events: React.FC = () => {
     try {
       const response = await api.post(`/events/${selectedFamilyId}`, {
         ...newEvent,
-        isVirtual: newEvent.isVirtual === true || newEvent.isVirtual === 'true'
+        isVirtual: Boolean(newEvent.isVirtual)
       });
       
       if (response.data.success) {

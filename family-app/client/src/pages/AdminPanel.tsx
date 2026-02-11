@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import api from '../config/api';
 import { colors } from '../styles/colors';
-import { FaQrcode, FaEnvelope } from 'react-icons/fa';
+import { FaEnvelope } from 'react-icons/fa';
 
 const AdminPanel: React.FC = () => {
   const { familyId } = useParams<{ familyId: string }>();
@@ -219,7 +219,7 @@ const AdminPanel: React.FC = () => {
                   marginBottom: '16px'
                 }}
               >
-                <FaQrcode /> Generate QR Code
+                Generate QR Code
               </button>
               {qrCode && (
                 <div style={{ textAlign: 'center' }}>

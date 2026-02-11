@@ -1,37 +1,48 @@
-# Frontend Dockerfile - Multi-stage build
-FROM node:18-alpine AS builder
+# Multi-stage build for production
+FROM node:20-alpine AS build
 
 # Set working directory
 WORKDIR /app
+
+# Accept build arguments
+ARG REACT_APP_API_URL
+ENV REACT_APP_API_URL=$REACT_APP_API_URL
 
 # Copy package files
 COPY package*.json ./
 
 # Install dependencies
-RUN npm install
+RUN npm ci && npm cache clean --force
 
-# Copy application files
+# Copy application code
 COPY . .
 
-# Build the application (ignore TypeScript errors for react-icons)
-ENV TSC_COMPILE_ON_ERROR=true
-ENV CI=false
-RUN npm run build || npm run build
+# Build the application
+RUN npm run build
 
-# Production stage
+# Production stage with nginx
 FROM nginx:alpine
 
-# Copy built files from builder
-COPY --from=builder /app/build /usr/share/nginx/html
+# Install wget for health checks
+RUN apk add --no-cache wget
 
-# Create config.js for Docker (if not in build)
-RUN echo "window.REACT_APP_API_URL = 'http://localhost:5001/api';" > /usr/share/nginx/html/config.js || true
-
-# Copy nginx configuration
+# Copy custom nginx config
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# Expose port
+# Copy built files from build stage
+COPY --from=build /app/build /usr/share/nginx/html
+
+# Expose port 80
 EXPOSE 80
+
+# Health check - use CMD to properly execute the command
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
+  CMD wget --quiet --tries=1 --spider http://localhost/ || exit 1
+
+# Labels for Docker Desktop
+LABEL com.docker.compose.project="fami-app"
+LABEL com.docker.compose.service="frontend"
+LABEL description="Fami Family App - Frontend"
 
 # Start nginx
 CMD ["nginx", "-g", "daemon off;"]

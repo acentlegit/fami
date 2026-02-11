@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
 import { colors } from '../styles/colors';
 import { useAuth } from '../context/AuthContext';
-import { FaUser, FaBell, FaLock, FaShieldAlt, FaCamera, FaTrash, FaCloud, FaHdd } from 'react-icons/fa';
-import api, { getApiUrl } from '../config/api';
+import { FaUser, FaBell, FaLock, FaShieldAlt, FaCog } from 'react-icons/fa';
+import api from '../config/api';
 
 const Settings: React.FC = () => {
   const { user, setUser } = useAuth();
@@ -57,6 +57,7 @@ const Settings: React.FC = () => {
   });
   const [s3Testing, setS3Testing] = useState(false);
   const [hasExistingSecretKey, setHasExistingSecretKey] = useState(false);
+
 
   useEffect(() => {
     if (user) {
@@ -229,49 +230,11 @@ const Settings: React.FC = () => {
 
   const tabs = [
     { id: 'profile', label: 'Profile', icon: FaUser },
-    { id: 'storage', label: 'Storage', icon: FaCloud },
+    { id: 'storage', label: 'Storage', icon: FaCog },
     { id: 'notifications', label: 'Notifications', icon: FaBell },
     { id: 'privacy', label: 'Privacy', icon: FaLock },
     { id: 'security', label: 'Security', icon: FaShieldAlt }
   ];
-
-  const handleConnectGoogleDrive = async () => {
-    setLoading(true);
-    try {
-      const response = await api.get('/google-drive/auth-url');
-      
-      if (response.data.success && response.data.authUrl) {
-        window.location.href = response.data.authUrl;
-      } else {
-        showMessage('error', response.data.message || 'Failed to get authorization URL');
-      }
-    } catch (error: any) {
-      console.error('Error connecting Google Drive:', error);
-      showMessage('error', error.response?.data?.message || 'Failed to connect Google Drive');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDisconnectGoogleDrive = async () => {
-    if (!window.confirm('Are you sure you want to disconnect Google Drive? Your photos will remain in Google Drive but new uploads will use local storage.')) {
-      return;
-    }
-    
-    setLoading(true);
-    try {
-      const response = await api.post('/google-drive/disconnect', {});
-      
-      if (response.data.success) {
-        showMessage('success', 'Google Drive disconnected successfully');
-      }
-    } catch (error: any) {
-      console.error('Error disconnecting Google Drive:', error);
-      showMessage('error', error.response?.data?.message || 'Failed to disconnect Google Drive');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleTestS3Config = async () => {
     if (!s3Config.accessKeyId || !s3Config.bucket) {
@@ -443,7 +406,7 @@ const Settings: React.FC = () => {
                       cursor: 'pointer',
                       border: '3px solid white'
                     }}>
-                      <FaCamera color="white" size={16} />
+                      📷
                       <input
                         type="file"
                         accept="image/*"
@@ -542,7 +505,7 @@ const Settings: React.FC = () => {
                       </label>
                       <input
                         type="date"
-                        value={profileData.dateOfBirth}
+                        value={profileData.dateOfBirth ? profileData.dateOfBirth.split('T')[0] : ''}
                         onChange={(e) => setProfileData({ ...profileData, dateOfBirth: e.target.value })}
                         style={{
                           width: '100%',
@@ -724,6 +687,186 @@ const Settings: React.FC = () => {
                   </button>
                 </div>
               </form>
+            )}
+
+            {activeTab === 'storage' && (
+              <div>
+                <h3 style={{ fontSize: '20px', color: colors.title, margin: '0 0 24px 0' }}>
+                  Storage Settings
+                </h3>
+                
+                {/* AWS S3 Configuration */}
+                <div style={{ marginBottom: '32px', padding: '24px', background: colors.sectionBg, borderRadius: '12px' }}>
+                  <h4 style={{ fontSize: '18px', color: colors.title, margin: '0 0 16px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>☁️</span> AWS S3 Storage
+                  </h4>
+                  <p style={{ color: colors.muted, fontSize: '14px', marginBottom: '20px' }}>
+                    Configure your AWS S3 bucket to store family photos and media in your own cloud storage.
+                  </p>
+                  
+                  <div style={{ display: 'grid', gap: '16px' }}>
+                    <div>
+                      <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                        Access Key ID
+                      </label>
+                      <input
+                        type="text"
+                        value={s3Config.accessKeyId}
+                        onChange={(e) => setS3Config({ ...s3Config, accessKeyId: e.target.value })}
+                        placeholder="AKIAIOSFODNN7EXAMPLE"
+                        style={{
+                          width: '100%',
+                          padding: '12px 16px',
+                          border: `1px solid ${colors.border}`,
+                          borderRadius: '8px',
+                          fontSize: '15px',
+                          outline: 'none'
+                        }}
+                      />
+                    </div>
+                    
+                    <div>
+                      <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                        Secret Access Key
+                      </label>
+                      <input
+                        type="password"
+                        value={s3Config.secretAccessKey}
+                        onChange={(e) => setS3Config({ ...s3Config, secretAccessKey: e.target.value })}
+                        placeholder={hasExistingSecretKey ? "••••••••••••••••" : "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}
+                        style={{
+                          width: '100%',
+                          padding: '12px 16px',
+                          border: `1px solid ${colors.border}`,
+                          borderRadius: '8px',
+                          fontSize: '15px',
+                          outline: 'none'
+                        }}
+                      />
+                      {hasExistingSecretKey && (
+                        <p style={{ fontSize: '12px', color: colors.muted, marginTop: '4px' }}>
+                          Leave blank to keep existing secret key
+                        </p>
+                      )}
+                    </div>
+                    
+                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px' }}>
+                      <div>
+                        <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                          Bucket Name
+                        </label>
+                        <input
+                          type="text"
+                          value={s3Config.bucket}
+                          onChange={(e) => setS3Config({ ...s3Config, bucket: e.target.value })}
+                          placeholder="my-family-photos"
+                          style={{
+                            width: '100%',
+                            padding: '12px 16px',
+                            border: `1px solid ${colors.border}`,
+                            borderRadius: '8px',
+                            fontSize: '15px',
+                            outline: 'none'
+                          }}
+                        />
+                      </div>
+                      
+                      <div>
+                        <label style={{ display: 'block', color: colors.body, fontWeight: '500', marginBottom: '8px' }}>
+                          Region
+                        </label>
+                        <select
+                          value={s3Config.region}
+                          onChange={(e) => setS3Config({ ...s3Config, region: e.target.value })}
+                          style={{
+                            width: '100%',
+                            padding: '12px 16px',
+                            border: `1px solid ${colors.border}`,
+                            borderRadius: '8px',
+                            fontSize: '15px',
+                            outline: 'none',
+                            background: 'white'
+                          }}
+                        >
+                          <option value="us-east-1">US East (N. Virginia)</option>
+                          <option value="us-east-2">US East (Ohio)</option>
+                          <option value="us-west-1">US West (N. California)</option>
+                          <option value="us-west-2">US West (Oregon)</option>
+                          <option value="eu-west-1">EU (Ireland)</option>
+                          <option value="eu-central-1">EU (Frankfurt)</option>
+                          <option value="ap-south-1">Asia Pacific (Mumbai)</option>
+                          <option value="ap-southeast-1">Asia Pacific (Singapore)</option>
+                        </select>
+                      </div>
+                    </div>
+                    
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '16px', background: s3Config.enabled ? '#D1FAE5' : '#FEE2E2', borderRadius: '8px' }}>
+                      <input
+                        type="checkbox"
+                        checked={s3Config.enabled}
+                        onChange={(e) => setS3Config({ ...s3Config, enabled: e.target.checked })}
+                        style={{ width: '20px', height: '20px', cursor: 'pointer' }}
+                      />
+                      <label style={{ color: s3Config.enabled ? '#065F46' : '#991B1B', fontSize: '14px', fontWeight: '500', cursor: 'pointer' }}>
+                        {s3Config.enabled ? '✅ S3 Storage Enabled' : '❌ S3 Storage Disabled'}
+                      </label>
+                    </div>
+                    
+                    <div style={{ display: 'flex', gap: '12px' }}>
+                      <button
+                        type="button"
+                        onClick={handleTestS3Config}
+                        disabled={s3Testing || !s3Config.accessKeyId || !s3Config.bucket}
+                        style={{
+                          padding: '12px 24px',
+                          background: s3Testing ? colors.muted : colors.accentGold,
+                          color: 'white',
+                          border: 'none',
+                          borderRadius: '8px',
+                          fontSize: '15px',
+                          fontWeight: '600',
+                          cursor: s3Testing || !s3Config.accessKeyId || !s3Config.bucket ? 'not-allowed' : 'pointer',
+                          opacity: s3Testing || !s3Config.accessKeyId || !s3Config.bucket ? 0.6 : 1
+                        }}
+                      >
+                        {s3Testing ? '🔄 Testing...' : '🧪 Test Connection'}
+                      </button>
+                      
+                      <button
+                        type="button"
+                        onClick={handleSaveS3Config}
+                        disabled={loading}
+                        style={{
+                          padding: '12px 24px',
+                          background: loading ? colors.muted : colors.primary,
+                          color: 'white',
+                          border: 'none',
+                          borderRadius: '8px',
+                          fontSize: '15px',
+                          fontWeight: '600',
+                          cursor: loading ? 'not-allowed' : 'pointer',
+                          opacity: loading ? 0.6 : 1
+                        }}
+                      >
+                        {loading ? 'Saving...' : '💾 Save Configuration'}
+                      </button>
+                    </div>
+                  </div>
+                  
+                  <div style={{ marginTop: '20px', padding: '16px', background: '#EFF6FF', borderRadius: '8px', border: '1px solid #BFDBFE' }}>
+                    <p style={{ fontSize: '13px', color: '#1E40AF', margin: '0 0 8px 0', fontWeight: '600' }}>
+                      ℹ️ How to get AWS S3 credentials:
+                    </p>
+                    <ol style={{ fontSize: '13px', color: '#1E40AF', margin: 0, paddingLeft: '20px' }}>
+                      <li>Go to AWS Console → IAM → Users</li>
+                      <li>Create a new user or select existing</li>
+                      <li>Attach policy: AmazonS3FullAccess</li>
+                      <li>Create access key → Copy credentials</li>
+                      <li>Create an S3 bucket in your preferred region</li>
+                    </ol>
+                  </div>
+                </div>
+              </div>
             )}
 
             {activeTab === 'notifications' && (

@@ -6,6 +6,17 @@ const userSchema = new mongoose.Schema({
   lastName: { type: String, required: true },
   email: { type: String, required: true, unique: true, lowercase: true },
   password: { type: String, required: true },
+  // RBAC: Role-Based Access Control
+  role: { 
+    type: String, 
+    enum: ['USER', 'ADMIN', 'SUPER_ADMIN'], 
+    default: 'USER',
+    required: true
+  },
+  // Admin invitation system
+  inviteToken: String,
+  inviteTokenExpire: Date,
+  invitedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   avatar: { type: String, default: '' },
   phone: { type: String },
   dateOfBirth: { type: Date },
@@ -43,6 +54,11 @@ const userSchema = new mongoose.Schema({
     }
   },
   googleDriveRootFolderId: String,
+  // Deprecated: Use role field instead
+  isSuperAdmin: { type: Boolean, default: false },
+  // Refresh token for JWT rotation
+  refreshToken: String,
+  refreshTokenExpire: Date,
   // User's own S3 configuration (optional)
   s3Config: {
     accessKeyId: String,
@@ -51,7 +67,18 @@ const userSchema = new mongoose.Schema({
     region: { type: String, default: 'us-east-1' },
     enabled: { type: Boolean, default: false }
   },
-  createdAt: { type: Date, default: Date.now }
+  // Last login tracking
+  lastLogin: Date,
+  // Active family for family switching feature
+  activeFamilyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Family' },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now }
+});
+
+// Update timestamp on save
+userSchema.pre('save', function(next) {
+  this.updatedAt = Date.now();
+  next();
 });
 
 userSchema.pre('save', async function(next) {
@@ -62,6 +89,19 @@ userSchema.pre('save', async function(next) {
 
 userSchema.methods.comparePassword = async function(candidatePassword) {
   return await bcrypt.compare(candidatePassword, this.password);
+};
+
+// Helper methods for role checking
+userSchema.methods.isUser = function() {
+  return this.role === 'USER';
+};
+
+userSchema.methods.isAdmin = function() {
+  return this.role === 'ADMIN' || this.role === 'SUPER_ADMIN';
+};
+
+userSchema.methods.checkIsSuperAdmin = function() {
+  return this.role === 'SUPER_ADMIN' || this.isSuperAdmin === true;
 };
 
 module.exports = mongoose.model('User', userSchema);

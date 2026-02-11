@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
 import { colors } from '../styles/colors';
 import api, { getApiUrl } from '../config/api';
-import { FaPlus, FaHeart, FaComment, FaEllipsisV, FaEdit, FaTrash, FaTimes, FaImage, FaVideo } from 'react-icons/fa';
+import { FaPlus, FaHeart, FaComment, FaEdit, FaTrash, FaTimes, FaImages, FaVideo } from 'react-icons/fa';
 
 const Memories: React.FC = () => {
   const [memories, setMemories] = useState<any[]>([]);
@@ -456,7 +456,7 @@ const Memories: React.FC = () => {
                           padding: '8px'
                         }}
                       >
-                        <FaEllipsisV color={colors.muted} />
+                        •••
                       </button>
                       <div
                         id={`menu-${memory._id}`}
@@ -756,7 +756,7 @@ const Memories: React.FC = () => {
                   cursor: 'pointer',
                   background: colors.sectionBg
                 }}>
-                  <FaImage size={32} color={colors.muted} style={{ marginBottom: '12px' }} />
+                  <FaImages size={32} color={colors.muted} style={{ marginBottom: '12px' }} />
                   <span style={{ color: colors.body, fontSize: '14px', marginBottom: '4px' }}>
                     Click to upload photos or videos
                   </span>
@@ -791,7 +791,7 @@ const Memories: React.FC = () => {
                             gap: '6px'
                           }}
                         >
-                          {file.type.startsWith('video') ? <FaVideo /> : <FaImage />}
+                          {file.type.startsWith('video') ? <FaVideo /> : <FaImages />}
                           {file.name}
                         </div>
                       ))}

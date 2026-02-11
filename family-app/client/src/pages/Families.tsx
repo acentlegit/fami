@@ -673,32 +673,6 @@ const Families: React.FC = () => {
               <p style={{ color: colors.muted, margin: 0, fontSize: '14px' }}>Total Members</p>
             </div>
           </div>
-
-          <div style={{
-            background: colors.cardBg,
-            padding: '24px',
-            borderRadius: '12px',
-            border: `1px solid ${colors.border}`,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '16px'
-          }}>
-            <div style={{
-              width: '50px',
-              height: '50px',
-              background: '#FEF3C7',
-              borderRadius: '10px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <FaCalendar size={24} color={colors.warning} />
-            </div>
-            <div>
-              <h3 style={{ fontSize: '28px', color: colors.title, margin: '0 0 4px 0' }}>3</h3>
-              <p style={{ color: colors.muted, margin: 0, fontSize: '14px' }}>Events This Week</p>
-            </div>
-          </div>
         </div>
 
         {/* Header */}

@@ -187,10 +187,35 @@ io.on('connection', (socket) => {
 // Make io accessible to routes
 app.set('io', io);
 
+// Initialize RBAC permissions on server start
+const { initializePermissions } = require('./middleware/rbac');
+
+mongoose.connection.once('open', async () => {
+  try {
+    await initializePermissions();
+    
+    // Note: Super Admin can be created manually using: npm run create-super-admin
+  } catch (error) {
+    console.error('Error initializing RBAC permissions:', error);
+  }
+});
+
+// Apply rate limiting to auth routes
+const { authLimiter, passwordResetLimiter, apiLimiter } = require('./middleware/rateLimiter');
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/forgot-password', passwordResetLimiter);
+app.use('/api/auth/reset-password', passwordResetLimiter);
+app.use('/api/auth/accept-invite', authLimiter);
+
+// Apply general API rate limiting
+app.use('/api', apiLimiter);
+
 // Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/families', require('./routes/families'));
 app.use('/api/members', require('./routes/members'));
+app.use('/api/family-tree', require('./routes/familyTree'));
 app.use('/api/memories', require('./routes/memories'));
 app.use('/api/media', require('./routes/media'));
 app.use('/api/events', require('./routes/events'));
@@ -204,6 +229,7 @@ app.use('/api/messages', require('./routes/messages'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/google-drive', require('./routes/googleDrive'));
 app.use('/api/s3-to-drive', require('./routes/s3ToDrive'));
+app.use('/api/super-admin', require('./routes/superAdmin'));
 
 // Health check route
 app.get('/api/health', (req, res) => {

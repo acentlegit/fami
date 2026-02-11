@@ -48,17 +48,21 @@ const Register: React.FC = () => {
 
       const data = await response.json();
 
-      if (data.success) {
-        setSuccess('Account created successfully! Redirecting to login...');
-        // Redirect to login page after 2 seconds
-        setTimeout(() => {
-          navigate('/login');
-        }, 2000);
-      } else {
-        setError(data.message || data.errors?.[0]?.msg || 'Registration failed');
+      if (!response.ok) {
+        throw new Error(
+          data?.message || 
+          data?.errors?.[0]?.msg || 
+          `Registration failed (${response.status})`
+        );
       }
+
+      // SUCCESS PATH
+      setSuccess('Account created successfully! Redirecting to login...');
+      setTimeout(() => {
+        navigate('/login');
+      }, 1500);
     } catch (err: any) {
-      setError('An error occurred. Please try again.');
+      setError(err.message || 'An error occurred. Please try again.');
     } finally {
       setLoading(false);
     }

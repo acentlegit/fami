@@ -7,6 +7,7 @@ import { FaUsers, FaImages, FaCalendarAlt, FaPlus, FaBell, FaVideo } from 'react
 
 const Dashboard: React.FC = () => {
   const navigate = useNavigate();
+  console.log('🔴🔴🔴 Dashboard component is rendering! 🔴🔴🔴');
   const [stats, setStats] = useState({
     totalFamilies: 0,
     totalMembers: 0,
@@ -22,6 +23,8 @@ const Dashboard: React.FC = () => {
   const [showPasscodeModal, setShowPasscodeModal] = useState(false);
 
   useEffect(() => {
+    // Just fetch data - no redirects
+    console.log('🔍 Dashboard - Loading');
     fetchDashboardData();
   }, []);
 

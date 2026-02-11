@@ -1,13 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   FaHome, FaUsers, FaSitemap, FaImages, FaPhotoVideo, 
-  FaCalendarAlt, FaVideo, FaCog, FaBars, FaTimes, FaBell,
-  FaUserShield
+  FaCalendarAlt, FaVideo, FaCog, FaBars, FaTimes, FaBell, FaShieldAlt
 } from 'react-icons/fa';
 import { MdDashboard } from 'react-icons/md';
 import { colors } from '../styles/colors';
 import api from '../config/api';
+import { useAuth } from '../context/AuthContext';
 
 interface SidebarProps {
   selectedFamily?: any;
@@ -16,22 +16,33 @@ interface SidebarProps {
 const Sidebar: React.FC<SidebarProps> = ({ selectedFamily }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [families, setFamilies] = useState<any[]>([]);
   const [showFamilies, setShowFamilies] = useState(true);
 
-  useEffect(() => {
-    fetchFamilies();
-  }, []);
+  // Memoize role checks to prevent re-renders
+  const isSuperAdmin = useMemo(() => user?.role === 'SUPER_ADMIN' || user?.isSuperAdmin, [user?.role, user?.isSuperAdmin]);
+  const isAdmin = useMemo(() => user?.role === 'ADMIN', [user?.role]);
 
-  const fetchFamilies = async () => {
+  const fetchFamilies = useCallback(async () => {
     try {
       const response = await api.get('/families');
       setFamilies(response.data.data || []);
     } catch (error) {
       console.error('Error fetching families:', error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchFamilies();
+  }, [fetchFamilies]);
+
+  // Memoize the Super Admin click handler to prevent re-creation
+  const handleSuperAdminClick = useCallback(() => {
+    console.log('🔍 Sidebar - Clicking Super Admin, navigating to /super-admin');
+    navigate('/super-admin');
+  }, [navigate]);
 
   const menuItems = [
     { path: '/dashboard', icon: MdDashboard, label: 'Dashboard' },
@@ -42,7 +53,6 @@ const Sidebar: React.FC<SidebarProps> = ({ selectedFamily }) => {
     { path: '/media', icon: FaPhotoVideo, label: 'Media Gallery' },
     { path: '/events', icon: FaCalendarAlt, label: 'Family Events' },
     { path: '/video-calls', icon: FaVideo, label: 'Video Calls' },
-    { path: '/admin', icon: FaUserShield, label: 'Admin Panel' },
     { path: '/notifications', icon: FaBell, label: 'Notifications' },
     { path: '/settings', icon: FaCog, label: 'Settings' }
   ];
@@ -261,6 +271,88 @@ const Sidebar: React.FC<SidebarProps> = ({ selectedFamily }) => {
               </Link>
             );
           })}
+
+          {/* Admin Dashboard Link - Only visible to Admins */}
+          {isAdmin && !isSuperAdmin && (
+            <>
+              <div style={{
+                height: '1px',
+                background: 'rgba(255,255,255,0.1)',
+                margin: '16px 20px'
+              }} />
+              <Link
+                to="/admin-dashboard"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '14px 20px',
+                  color: 'white',
+                  textDecoration: 'none',
+                  background: location.pathname === '/admin-dashboard' ? 'rgba(255, 165, 0, 0.2)' : 'transparent',
+                  borderLeft: location.pathname === '/admin-dashboard' ? '4px solid #FFA500' : '4px solid transparent',
+                  transition: 'all 0.2s ease',
+                  fontSize: '15px',
+                  fontWeight: location.pathname === '/admin-dashboard' ? '600' : '400',
+                  cursor: 'pointer'
+                }}
+                onMouseEnter={(e) => {
+                  if (location.pathname !== '/admin-dashboard') {
+                    e.currentTarget.style.background = 'rgba(255, 165, 0, 0.1)';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (location.pathname !== '/admin-dashboard') {
+                    e.currentTarget.style.background = 'transparent';
+                  }
+                }}
+              >
+                <FaShieldAlt size={20} color="#FFA500" />
+                <span>Admin Dashboard</span>
+              </Link>
+            </>
+          )}
+
+          {/* Super Admin Link - Only visible to Super Admins */}
+          {isSuperAdmin && (
+            <>
+              <div style={{
+                height: '1px',
+                background: 'rgba(255,255,255,0.1)',
+                margin: '16px 20px'
+              }} />
+              <div
+                onClick={handleSuperAdminClick}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '14px 20px',
+                  color: 'white',
+                  textDecoration: 'none',
+                  background: location.pathname === '/super-admin' ? 'rgba(255, 215, 0, 0.2)' : 'transparent',
+                  borderLeft: location.pathname === '/super-admin' ? '4px solid #FFD700' : '4px solid transparent',
+                  transition: 'all 0.2s ease',
+                  fontSize: '15px',
+                  fontWeight: location.pathname === '/super-admin' ? '600' : '400',
+                  cursor: 'pointer'
+                }}
+                onMouseEnter={(e) => {
+                  if (location.pathname !== '/super-admin') {
+                    e.currentTarget.style.background = 'rgba(255, 215, 0, 0.1)';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (location.pathname !== '/super-admin') {
+                    e.currentTarget.style.background = 'transparent';
+                  }
+                }}
+              >
+                <FaShieldAlt size={20} color="#FFD700" />
+                <span>Super Admin</span>
+              </div>
+            </>
+          )}
         </nav>
       </div>
 

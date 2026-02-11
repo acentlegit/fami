@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import api from '../config/api';
 import { colors } from '../styles/colors';
-import { FaUpload, FaArrowLeft } from 'react-icons/fa';
+import { FaUpload } from 'react-icons/fa';
 
 const AlbumDetail: React.FC = () => {
   const { familyId, albumId } = useParams<{ familyId: string; albumId: string }>();
@@ -96,7 +96,7 @@ const AlbumDetail: React.FC = () => {
             marginBottom: '24px'
           }}
         >
-          <FaArrowLeft /> Back to Albums
+          ← Back to Albums
         </button>
 
         <div style={{ marginBottom: '32px' }}>

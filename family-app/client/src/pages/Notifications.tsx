@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
 import { colors } from '../styles/colors';
 import api from '../config/api';
-import { FaBell, FaEnvelope, FaCalendar, FaTimes } from 'react-icons/fa';
+import { FaEnvelope, FaTimes } from 'react-icons/fa';
 import { FiSend } from 'react-icons/fi';
 
 const Notifications: React.FC = () => {
@@ -150,90 +150,6 @@ const Notifications: React.FC = () => {
               <FiSend size={14} />
               Compose Email
             </button>
-          </div>
-
-          {/* Email Configuration Info */}
-          <div style={{
-            background: colors.cardBg,
-            padding: '32px',
-            borderRadius: '12px',
-            border: `1px solid ${colors.border}`
-          }}>
-            <div style={{
-              width: '60px',
-              height: '60px',
-              background: colors.accentSoft,
-              borderRadius: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: '16px'
-            }}>
-              <FaBell size={28} color={colors.accentGold} />
-            </div>
-            <h3 style={{ fontSize: '20px', color: colors.title, margin: '0 0 8px 0' }}>
-              Email Configuration
-            </h3>
-            <p style={{ color: colors.muted, fontSize: '14px', margin: '0 0 20px 0' }}>
-              Configure email settings in server/.env file
-            </p>
-            <div style={{
-              background: colors.sectionBg,
-              padding: '16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontFamily: 'monospace'
-            }}>
-              <p style={{ margin: '0 0 8px 0', color: colors.body }}>EMAIL_HOST=smtp.gmail.com</p>
-              <p style={{ margin: '0 0 8px 0', color: colors.body }}>EMAIL_PORT=587</p>
-              <p style={{ margin: '0 0 8px 0', color: colors.body }}>EMAIL_USER=your@email.com</p>
-              <p style={{ margin: '0', color: colors.body }}>EMAIL_PASSWORD=app_password</p>
-            </div>
-          </div>
-
-          {/* Automatic Notifications */}
-          <div style={{
-            background: colors.cardBg,
-            padding: '32px',
-            borderRadius: '12px',
-            border: `1px solid ${colors.border}`
-          }}>
-            <div style={{
-              width: '60px',
-              height: '60px',
-              background: '#FEF3C7',
-              borderRadius: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: '16px'
-            }}>
-              <FaCalendar size={28} color="#F59E0B" />
-            </div>
-            <h3 style={{ fontSize: '20px', color: colors.title, margin: '0 0 8px 0' }}>
-              Automatic Notifications
-            </h3>
-            <p style={{ color: colors.muted, fontSize: '14px', margin: '0 0 20px 0' }}>
-              Family members receive automatic emails for:
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {[
-                '✅ New member invitations',
-                '✅ Event reminders',
-                '✅ New memories shared',
-                '✅ Family announcements'
-              ].map((item, index) => (
-                <div key={index} style={{
-                  padding: '8px 12px',
-                  background: colors.sectionBg,
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                  color: colors.body
-                }}>
-                  {item}
-                </div>
-              ))}
-            </div>
           </div>
         </div>
 

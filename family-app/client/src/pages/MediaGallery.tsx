@@ -3,7 +3,6 @@ import Layout from '../components/Layout';
 import { colors } from '../styles/colors';
 import api, { getApiUrl } from '../config/api';
 import { FaPlus, FaDownload, FaTrash, FaImages, FaVideo, FaTimes, FaUpload } from 'react-icons/fa';
-import { FaGoogleDrive } from 'react-icons/fa6';
 
 const MediaGallery: React.FC = () => {
   const [media, setMedia] = useState<any[]>([]);
@@ -14,129 +13,17 @@ const MediaGallery: React.FC = () => {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [filter, setFilter] = useState<'all' | 'image' | 'video'>('all');
-  const [useGoogleDrive] = useState(true); // Always use Google Drive
-  const [googleDriveConnected, setGoogleDriveConnected] = useState(false);
-  const [googleDriveConfigured, setGoogleDriveConfigured] = useState(false);
-  const [uploadingToDrive, setUploadingToDrive] = useState(false);
-  const [showDriveUploadModal, setShowDriveUploadModal] = useState(false);
-  const [selectedDriveFiles, setSelectedDriveFiles] = useState<File[]>([]);
   const [showMediaViewer, setShowMediaViewer] = useState(false);
   const [selectedMedia, setSelectedMedia] = useState<any>(null);
+  
+  // AWS S3 Upload state
+  const [showAWSUploadModal, setShowAWSUploadModal] = useState(false);
+  const [awsFiles, setAwsFiles] = useState<File[]>([]);
+  const [uploadingToAWS, setUploadingToAWS] = useState(false);
 
   useEffect(() => {
     fetchFamilies();
-    checkGoogleDriveStatus();
-    
-    // Check for OAuth callback messages
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('googleDriveConnected') === 'true') {
-      setGoogleDriveConnected(true);
-      alert('Google Drive connected successfully!');
-      window.history.replaceState({}, '', window.location.pathname);
-    }
-    if (urlParams.get('googleDriveError') === 'true') {
-      const errorMessage = urlParams.get('message') || 'Failed to connect Google Drive. Please try again.';
-      alert(`Google Drive Connection Failed: ${decodeURIComponent(errorMessage)}`);
-      window.history.replaceState({}, '', window.location.pathname);
-    }
   }, []);
-
-  const checkGoogleDriveStatus = async () => {
-    try {
-      const response = await api.get('/google-drive/status');
-      setGoogleDriveConnected(response.data.isConnected || false);
-      setGoogleDriveConfigured(response.data.isConfigured || false);
-      console.log('✅ Google Drive Status Check:', {
-        isConnected: response.data.isConnected,
-        isConfigured: response.data.isConfigured,
-        fullResponse: response.data
-      });
-    } catch (error: any) {
-      console.error('❌ Error checking Google Drive status:', error);
-      console.error('Error details:', {
-        message: error.message,
-        response: error.response?.data,
-        status: error.response?.status
-      });
-      // Set defaults if status check fails
-      setGoogleDriveConnected(false);
-      // If it's a 400 error, it's not configured. Otherwise, assume it might be (will check on click)
-      if (error.response?.status === 400) {
-        setGoogleDriveConfigured(false);
-        console.warn('⚠️ Google Drive not configured (400 error)');
-      } else {
-        // For network errors or other errors, still show button (will check on click)
-        // Assume configured so button is visible
-        setGoogleDriveConfigured(true);
-        console.warn('⚠️ Could not verify Google Drive status, but showing button anyway');
-      }
-    }
-  };
-
-
-  const handleConnectGoogleDrive = async () => {
-    try {
-      const response = await api.get('/google-drive/auth-url');
-      window.location.href = response.data.authUrl;
-    } catch (error: any) {
-      alert(error.response?.data?.message || 'Failed to connect Google Drive');
-    }
-  };
-
-  const handleDisconnectGoogleDrive = async () => {
-    if (!window.confirm('Are you sure you want to disconnect Google Drive?')) return;
-    
-    try {
-      await api.post('/google-drive/disconnect');
-      setGoogleDriveConnected(false);
-      alert('Google Drive disconnected successfully');
-    } catch (error: any) {
-      alert(error.response?.data?.message || 'Failed to disconnect Google Drive');
-    }
-  };
-
-  const handleDriveFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    setSelectedDriveFiles(files);
-  };
-
-  const handleUploadToGoogleDrive = async () => {
-    if (!googleDriveConnected) {
-      alert('Please connect Google Drive first');
-      return;
-    }
-
-    if (selectedDriveFiles.length === 0) {
-      alert('Please select files to upload');
-      return;
-    }
-
-    setUploadingToDrive(true);
-    try {
-      const uploadPromises = selectedDriveFiles.map(async (file) => {
-        const formData = new FormData();
-        formData.append('file', file);
-
-        const response = await api.post('/google-drive/upload', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
-
-        return response.data;
-      });
-
-      const results = await Promise.all(uploadPromises);
-      alert(`Successfully uploaded ${results.length} file(s) to Google Drive!`);
-      setShowDriveUploadModal(false);
-      setSelectedDriveFiles([]);
-      fetchMedia(); // Refresh media gallery
-    } catch (error: any) {
-      console.error('Error uploading to Google Drive:', error);
-      const errorMessage = error.response?.data?.message || error.message || 'Error uploading to Google Drive';
-      alert(`Upload failed: ${errorMessage}`);
-    } finally {
-      setUploadingToDrive(false);
-    }
-  };
 
   useEffect(() => {
     if (selectedFamilyId) {
@@ -155,6 +42,61 @@ const MediaGallery: React.FC = () => {
       console.error('Error fetching families:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAWSFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    setAwsFiles(files);
+  };
+
+  const handleUploadToAWS = async () => {
+    if (!selectedFamilyId) {
+      alert('Please select a family first');
+      return;
+    }
+    
+    if (awsFiles.length === 0) {
+      alert('Please select at least one file to upload');
+      return;
+    }
+
+    setUploadingToAWS(true);
+    try {
+      const formData = new FormData();
+      
+      // Append files
+      awsFiles.forEach((file) => {
+        formData.append('media', file);
+      });
+      
+      // Force AWS S3 upload to a-family-media bucket
+      formData.append('forceS3', 'true');
+      formData.append('s3Bucket', 'a-family-media');
+
+      const response = await api.post(`/media/${selectedFamilyId}`, formData, {
+        headers: { 
+          'Content-Type': 'multipart/form-data'
+        }
+      });
+
+      if (response.data.success) {
+        alert(`Successfully uploaded ${awsFiles.length} file(s) to AWS S3 (a-family-media bucket)!`);
+        setShowAWSUploadModal(false);
+        setAwsFiles([]);
+        fetchMedia();
+      } else {
+        throw new Error(response.data.message || 'Upload failed');
+      }
+    } catch (error: any) {
+      console.error('Error uploading to AWS:', error);
+      const errorMessage = error.response?.data?.message || 
+                          error.response?.data?.error || 
+                          error.message || 
+                          'Error uploading to AWS S3. Please check your AWS configuration.';
+      alert(`Upload failed: ${errorMessage}`);
+    } finally {
+      setUploadingToAWS(false);
     }
   };
 
@@ -256,9 +198,6 @@ const MediaGallery: React.FC = () => {
       selectedFiles.forEach((file) => {
         formData.append('media', file);
       });
-      
-      // Append Google Drive preference
-      formData.append('useGoogleDrive', useGoogleDrive ? 'true' : 'false');
 
       console.log('Sending request to:', `/media/${selectedFamilyId}`);
       const response = await api.post(`/media/${selectedFamilyId}`, formData, {
@@ -325,70 +264,14 @@ const MediaGallery: React.FC = () => {
             <p style={{ color: colors.muted, margin: 0 }}>Browse and manage your family photos and videos</p>
           </div>
           <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-            {/* Always show Google Drive button - check configuration on click */}
             <button
-              onClick={async () => {
-                if (!googleDriveConfigured) {
-                  // Try to check status again
-                  await checkGoogleDriveStatus();
-                  if (!googleDriveConfigured) {
-                    alert('Google Drive is not configured. Please check server .env file has GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
-                    return;
-                  }
-                }
-                if (googleDriveConnected) {
-                  handleDisconnectGoogleDrive();
-                } else {
-                  handleConnectGoogleDrive();
-                }
-              }}
+              onClick={() => setShowAWSUploadModal(true)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
                 padding: '12px 24px',
-                background: googleDriveConnected ? colors.accentGold : '#4285F4',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                fontSize: '14px',
-                fontWeight: '600',
-                cursor: 'pointer',
-                opacity: googleDriveConfigured ? 1 : 0.7
-              }}
-              title={!googleDriveConfigured ? 'Google Drive not configured. Check server .env file.' : ''}
-            >
-              <FaGoogleDrive />
-              {googleDriveConnected ? 'Disconnect Drive' : 'Connect Drive'}
-            </button>
-            {googleDriveConnected && googleDriveConfigured && (
-              <button
-                onClick={() => setShowDriveUploadModal(true)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '12px 24px',
-                  background: '#4285F4',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '8px',
-                  fontSize: '15px',
-                  fontWeight: '600',
-                  cursor: 'pointer'
-                }}
-              >
-                <FaGoogleDrive /> Upload to Google Drive
-              </button>
-            )}
-            <button
-              onClick={() => setShowUploadModal(true)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '12px 24px',
-                background: colors.primary,
+                background: '#FF9900',
                 color: 'white',
                 border: 'none',
                 borderRadius: '8px',
@@ -397,7 +280,7 @@ const MediaGallery: React.FC = () => {
                 cursor: 'pointer'
               }}
             >
-              <FaPlus /> Upload Media
+              <span>☁️</span> Upload to AWS
             </button>
           </div>
         </div>
@@ -794,24 +677,6 @@ const MediaGallery: React.FC = () => {
               </label>
             </div>
 
-            {googleDriveConfigured && (
-              <div style={{ marginBottom: '24px', padding: '16px', background: colors.sectionBg, borderRadius: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
-                    <FaGoogleDrive size={20} color={googleDriveConnected ? '#4285F4' : colors.muted} />
-                    <span style={{ color: colors.body, fontSize: '14px', fontWeight: '600' }}>
-                      Google Drive Storage {googleDriveConnected ? '(Connected)' : '(Not Connected)'}
-                    </span>
-                  </div>
-                </div>
-                <p style={{ color: colors.muted, fontSize: '12px', margin: '8px 0 0 28px' }}>
-                  {googleDriveConnected 
-                    ? 'All media will be stored in your Google Drive' 
-                    : 'Media will be stored locally. Connect Google Drive for cloud storage.'}
-                </p>
-              </div>
-            )}
-
             {selectedFiles.length > 0 && (
               <div style={{ marginBottom: '24px' }}>
                 <p style={{ color: colors.body, fontSize: '14px', fontWeight: '600', marginBottom: '12px' }}>
@@ -894,8 +759,8 @@ const MediaGallery: React.FC = () => {
         </div>
       )}
 
-      {/* Google Drive Upload Modal */}
-      {showDriveUploadModal && (
+      {/* AWS Upload Modal */}
+      {showAWSUploadModal && (
         <div style={{
           position: 'fixed',
           top: 0,
@@ -921,12 +786,12 @@ const MediaGallery: React.FC = () => {
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
               <h2 style={{ fontSize: '24px', color: colors.title, margin: 0, display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <FaGoogleDrive color="#4285F4" /> Upload to Google Drive
+                <span>☁️</span> Upload to AWS S3
               </h2>
               <button
                 onClick={() => {
-                  setShowDriveUploadModal(false);
-                  setSelectedDriveFiles([]);
+                  setShowAWSUploadModal(false);
+                  setAwsFiles([]);
                 }}
                 style={{
                   background: 'transparent',
@@ -937,6 +802,12 @@ const MediaGallery: React.FC = () => {
               >
                 <FaTimes size={20} color={colors.muted} />
               </button>
+            </div>
+
+            <div style={{ marginBottom: '24px', padding: '16px', background: '#FFF3CD', borderRadius: '8px', border: '1px solid #FFE69C' }}>
+              <p style={{ color: '#856404', fontSize: '14px', margin: 0 }}>
+                <strong>ℹ️ AWS S3 Upload:</strong> Files will be uploaded directly to the <strong>a-family-media</strong> AWS S3 bucket. All family photos and videos are stored securely in AWS cloud storage.
+              </p>
             </div>
 
             <div style={{ marginBottom: '24px' }}>
@@ -953,17 +824,17 @@ const MediaGallery: React.FC = () => {
                 transition: 'all 0.2s'
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = '#4285F4';
-                e.currentTarget.style.background = '#E8F0FE';
+                e.currentTarget.style.borderColor = '#FF9900';
+                e.currentTarget.style.background = '#FFF8E1';
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.borderColor = colors.border;
                 e.currentTarget.style.background = colors.sectionBg;
               }}
               >
-                <FaGoogleDrive size={48} color="#4285F4" style={{ marginBottom: '16px' }} />
+                <span style={{ fontSize: '48px', marginBottom: '16px' }}>☁️</span>
                 <span style={{ color: colors.title, fontSize: '16px', fontWeight: '600', marginBottom: '8px' }}>
-                  Click to select files for Google Drive
+                  Click to select files for AWS S3
                 </span>
                 <span style={{ color: colors.muted, fontSize: '14px' }}>
                   Photos (JPG, PNG) or Videos (MP4, MOV)
@@ -975,16 +846,16 @@ const MediaGallery: React.FC = () => {
                   type="file"
                   multiple
                   accept="image/*,video/*"
-                  onChange={handleDriveFileSelect}
+                  onChange={handleAWSFileSelect}
                   style={{ display: 'none' }}
                 />
               </label>
             </div>
 
-            {selectedDriveFiles.length > 0 && (
+            {awsFiles.length > 0 && (
               <div style={{ marginBottom: '24px' }}>
                 <p style={{ color: colors.body, fontSize: '14px', fontWeight: '600', marginBottom: '12px' }}>
-                  {selectedDriveFiles.length} file(s) selected:
+                  {awsFiles.length} file(s) selected for AWS S3:
                 </p>
                 <div style={{
                   maxHeight: '200px',
@@ -993,7 +864,7 @@ const MediaGallery: React.FC = () => {
                   padding: '12px',
                   borderRadius: '8px'
                 }}>
-                  {selectedDriveFiles.map((file, index) => (
+                  {awsFiles.map((file, index) => (
                     <div
                       key={index}
                       style={{
@@ -1003,13 +874,13 @@ const MediaGallery: React.FC = () => {
                         padding: '8px',
                         background: colors.cardBg,
                         borderRadius: '6px',
-                        marginBottom: index < selectedDriveFiles.length - 1 ? '8px' : 0
+                        marginBottom: index < awsFiles.length - 1 ? '8px' : 0
                       }}
                     >
                       {file.type.startsWith('video') ? (
-                        <FaVideo size={16} color="#4285F4" />
+                        <FaVideo size={16} color="#FF9900" />
                       ) : (
-                        <FaImages size={16} color="#4285F4" />
+                        <FaImages size={16} color="#FF9900" />
                       )}
                       <span style={{ flex: 1, fontSize: '13px', color: colors.body }}>
                         {file.name}
@@ -1026,8 +897,8 @@ const MediaGallery: React.FC = () => {
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button
                 onClick={() => {
-                  setShowDriveUploadModal(false);
-                  setSelectedDriveFiles([]);
+                  setShowAWSUploadModal(false);
+                  setAwsFiles([]);
                 }}
                 style={{
                   padding: '12px 24px',
@@ -1043,25 +914,25 @@ const MediaGallery: React.FC = () => {
                 Cancel
               </button>
               <button
-                onClick={handleUploadToGoogleDrive}
-                disabled={uploadingToDrive || selectedDriveFiles.length === 0}
+                onClick={handleUploadToAWS}
+                disabled={uploadingToAWS || awsFiles.length === 0}
                 style={{
                   padding: '12px 24px',
-                  background: uploadingToDrive || selectedDriveFiles.length === 0 ? colors.muted : '#4285F4',
+                  background: uploadingToAWS || awsFiles.length === 0 ? colors.muted : '#FF9900',
                   color: 'white',
                   border: 'none',
                   borderRadius: '8px',
                   fontSize: '15px',
                   fontWeight: '600',
-                  cursor: uploadingToDrive || selectedDriveFiles.length === 0 ? 'not-allowed' : 'pointer',
+                  cursor: uploadingToAWS || awsFiles.length === 0 ? 'not-allowed' : 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px'
                 }}
               >
-                {uploadingToDrive ? 'Uploading...' : (
+                {uploadingToAWS ? 'Uploading to AWS...' : (
                   <>
-                    <FaGoogleDrive /> Upload {selectedDriveFiles.length} File(s) to Drive
+                    <span>☁️</span> Upload {awsFiles.length} File(s) to AWS S3
                   </>
                 )}
               </button>

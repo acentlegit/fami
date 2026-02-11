@@ -1,8 +1,8 @@
-# Backend Dockerfile
-FROM node:18-alpine
+# Multi-stage build for production
+FROM node:20-alpine AS base
 
-# Install healthcheck dependencies
-RUN apk add --no-cache curl
+# Install wget for health checks
+RUN apk add --no-cache wget
 
 # Set working directory
 WORKDIR /app
@@ -11,20 +11,25 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install dependencies
-RUN npm install --production
+RUN npm ci --only=production && npm cache clean --force
 
-# Copy application files
+# Copy application code
 COPY . .
 
-# Create uploads directory with proper permissions
-RUN mkdir -p uploads && chmod 777 uploads
+# Create uploads directory
+RUN mkdir -p uploads
 
 # Expose port
 EXPOSE 5000
 
-# Health check
+# Health check - use CMD-SHELL to properly execute the command
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-  CMD curl -f http://localhost:5000/api/health || exit 1
+  CMD wget --quiet --tries=1 --spider http://localhost:5000/api/health || exit 1
+
+# Labels for Docker Desktop
+LABEL com.docker.compose.project="fami-app"
+LABEL com.docker.compose.service="backend"
+LABEL description="Fami Family App - Backend API"
 
 # Start server
 CMD ["node", "server.js"]

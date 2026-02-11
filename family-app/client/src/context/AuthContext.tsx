@@ -16,6 +16,9 @@ interface User {
   address?: string;
   city?: string;
   country?: string;
+  role?: 'USER' | 'ADMIN' | 'SUPER_ADMIN';
+  // Deprecated: Use role instead
+  isSuperAdmin?: boolean;
 }
 
 interface AuthContextType {
@@ -57,11 +60,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const response = await api.post('/auth/login', { email, password });
     const { token, user } = response.data;
 
+    console.log('🔍 AuthContext - Login response:', response.data);
+    console.log('🔍 AuthContext - User object:', user);
+    console.log('🔍 AuthContext - User role:', user.role);
+
     localStorage.setItem('token', token);
     localStorage.setItem('user', JSON.stringify(user));
 
     setToken(token);
     setUser(user);
+    
+    console.log('✅ AuthContext - Token and user saved to localStorage and state');
   };
 
   const register = async (data: RegisterData) => {

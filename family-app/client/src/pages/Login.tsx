@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { colors } from '../styles/colors';
 
@@ -9,7 +9,6 @@ const Login: React.FC = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
-  const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -17,9 +16,34 @@ const Login: React.FC = () => {
     setLoading(true);
 
     try {
+      // Call the login function from AuthContext
       await login(email, password);
-      navigate('/dashboard');
+      
+      // Get user from localStorage to check role
+      const userStr = localStorage.getItem('user');
+      if (userStr) {
+        const user = JSON.parse(userStr);
+        console.log('🔍 Login - User role:', user.role);
+        console.log('🔍 Login - isSuperAdmin:', user.isSuperAdmin);
+        
+        // Redirect based on role
+        if (user.role === 'SUPER_ADMIN' || user.isSuperAdmin) {
+          console.log('✅ Super Admin detected, redirecting to /super-admin');
+          window.location.href = '/super-admin';
+        } else if (user.role === 'ADMIN') {
+          console.log('✅ Admin detected, redirecting to /admin-dashboard');
+          window.location.href = '/admin-dashboard';
+        } else {
+          console.log('✅ Regular user, redirecting to /dashboard');
+          window.location.href = '/dashboard';
+        }
+      } else {
+        // Fallback to dashboard if user data not found
+        console.log('⚠️  User data not found in localStorage, redirecting to /dashboard');
+        window.location.href = '/dashboard';
+      }
     } catch (err: any) {
+      console.error('❌ Login error:', err);
       setError(err.response?.data?.message || 'Login failed');
     } finally {
       setLoading(false);
